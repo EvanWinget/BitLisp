@@ -32,110 +32,63 @@ measurement pass.
   length, including redundant integer encoding bytes.
 - **Charge order is consensus-visible.** Near the budget boundary,
   which of `cost_exceeded` and an operator error fires depends on the
-  order of charges, checks, and argument validation. The order,
-  matching the consensus oracle and pinned by vectors:
-  - `+`: the base cost accrues without a budget check. Then per
-    argument, in list order: the argument's atom check, then one
-    checked charge of everything accrued so far plus that argument's
-    `ARITH_COST_PER_ARG` and per-byte cost. With no arguments the
-    base cost is checked at the end. Malloc last. A pair in the first
-    argument is therefore reported even when the base cost alone
-    would burst the budget.
-  - `-`: same constants, different loop. One checked charge of base
-    plus `ARITH_COST_PER_ARG` before the first argument's atom check,
-    then per subsequent argument one checked charge of
-    `ARITH_COST_PER_ARG` plus the *previous* argument's per-byte
-    cost before that argument's atom check, then a final charge of
-    the last argument's per-byte cost, then malloc. Totals equal
-    `+` exactly, the interleaving does not. The consensus oracle
-    implements the two loops differently and the difference is
-    observable, so it is specified.
-  - `*`: the first argument's atom check happens before any charge.
-    Then per subsequent argument, in order: that argument's atom
-    check, then one checked charge of the step cost (the base cost
-    rides along with the first step's charge). With zero or one
-    argument the base cost is charged after the checks. Malloc last.
-    A pair in the second argument is therefore reported before the
-    base cost is checked, a pair in the third only after the first
-    step's charge fits the budget.
-  - `/`, `divmod`, `>`: arity check, then both atom checks, then one
-    checked charge of base plus per-byte cost, then the zero-divisor
-    check where applicable, then malloc. Division by zero is reported
-    only if the base charge fits the budget.
-  - The operand size limits (VM.md section 4) precede every charge.
-    For `*` they ride with each argument's atom check. For `/` and
-    `divmod` they run after both atom checks and before the base
-    charge.
-  - `i`, `c`, `f`, `r`, `l`, `=`: arity check first, then the node
-    checks (`f` and `r` require a pair, `=` checks both arguments for
-    atomness), then one checked charge of the operator's full cost.
-    Every check therefore wins over `cost_exceeded` when both would
-    fire, pinned by boundary vectors.
-  - `>s`, `strlen`, `substr`: arity check first, then every argument
-    check in argument order (`substr`: the data atom check, then each
-    index's four-byte atom check, then the bounds check), then one
-    checked charge of the operator's full cost, malloc included for
-    `strlen`. Every check wins over `cost_exceeded`, pinned by
-    boundary vectors.
-  - `concat`: the base cost accrues without a budget check. Then per
-    argument, in list order: that argument's atom check, then one
-    checked charge of everything accrued so far plus that argument's
-    `CONCAT_COST_PER_ARG` and per-byte cost. With no arguments the
-    base cost is checked at completion. A pair in the first argument
-    is therefore reported even when the base cost alone would burst
-    the budget, and a pair in a later argument only after every
-    earlier argument's charge fits, pinned by boundary vectors.
-  - `logand`, `logior`, `logxor`: the same loop shape as `+` with the
-    log constants. The base cost accrues without a budget check, then
-    per argument, in list order: the argument's atom check, then one
-    checked charge of everything accrued so far plus that argument's
-    `LOG_COST_PER_ARG` and per-byte cost. With no arguments the base
-    cost is checked at the end. Malloc last. A pair in the second
-    argument is therefore reported only after the base cost and the
-    first argument's charge fit the budget, pinned at the exact
-    boundary by vectors.
-  - `lognot`: arity check, then the atom check, then one checked
-    charge of base plus per-byte cost, then malloc. Both checks win
-    over `cost_exceeded`.
-  - `ash`, `lsh`: every check precedes every charge, in this order:
-    arity, the value's atom check, the count's shape check (atom of
-    at most four bytes), the count's range check (magnitude at most
-    65535). Then one checked charge of the full formula, then malloc.
-    A pair value is reported before any count defect, and every check
-    wins over `cost_exceeded`, pinned by boundary vectors.
-  - `not`, `any`, `all`: arity check (`not` only), then one checked
-    charge of the operator's full cost. There are no argument checks:
-    pairs are legal boolean arguments. No malloc, the results are the
-    shared TRUE and nil constants.
-  - `sha256`: the same loop shape as `concat`. The base cost accrues
-    without a budget check, then per argument, in list order: that
-    argument's atom check, then one checked charge of everything
-    accrued so far plus that argument's `SHA256_COST_PER_ARG` and
-    per-byte cost. With no arguments the base cost is checked at
-    completion. The result's malloc is one final charge after the
-    loop. A pair in the first argument is therefore reported even
-    when the base cost alone would burst the budget, and a pair in a
-    later argument only after every earlier argument's charge fits,
-    pinned at the exact boundary by vectors.
-  - `secp_verify`: every check precedes the single flat charge, in
-    this order: arity, then each argument's atom check in argument
-    order, then each argument's shape check in argument order
-    (pubkey width, message width, signature width). The
-    empty-signature branch and the verification work come after the
-    charge. A shape defect therefore wins over `cost_exceeded`, and
-    neither the empty-signature nil nor a verification outcome is
-    ever reported when the budget cannot cover the charge, pinned by
-    boundary vectors.
+  order of charges, checks, and argument validation. A checked charge
+  adds to the accrued cost and compares it against the budget. Most
+  operators take one of two shapes:
+  - **Checks first.** Every check runs, in the order the table
+    gives, then one checked charge of the operator's full cost
+    without malloc, then whatever the table places after the charge.
+    Every check wins over `cost_exceeded` when both would fire.
+  - **Argument loop.** The base cost accrues without a budget check.
+    Then per argument, in list order: that argument's atom check,
+    then one checked charge of everything accrued so far plus that
+    argument's per-argument and per-byte cost. With no arguments the
+    base cost is checked at the end. A pair in the first argument is
+    therefore reported even when the base cost alone would burst the
+    budget, and a pair in a later argument only after every earlier
+    argument's charge fits.
+
+  In both shapes a result's malloc is one checked charge after
+  everything else, unless the table says otherwise.
+
+  | Operator | Shape | Checks, in order, and exceptions |
+  | --- | --- | --- |
+  | `i`, `c`, `l`, `not` | checks first | arity |
+  | `any`, `all` | checks first | none: pairs are legal boolean arguments |
+  | `f`, `r` | checks first | arity, the pair check |
+  | `=`, `>s`, `>` | checks first | arity, both atom checks |
+  | `substr` | checks first | arity, the data atom check, each index's four-byte atom check, the bounds check |
+  | `strlen` | checks first | arity, the atom check. The one charge includes the malloc |
+  | `lognot` | checks first | arity, the atom check |
+  | `/`, `divmod` | checks first | arity, both atom checks, both operand size limits (VM.md section 4). After the charge: the zero-divisor check, then malloc |
+  | `ash`, `lsh` | checks first | arity, the value's atom check, the count's shape check (atom of at most four bytes), the count's range check (magnitude at most 65535) |
+  | `secp_verify` | checks first | arity, each argument's atom check in argument order, each argument's shape check in argument order (pubkey width, message width, signature width). After the charge: the empty-signature branch and the verification |
+  | `+`, `logand`, `logior`, `logxor`, `sha256` | argument loop | |
+  | `concat` | argument loop | no malloc charge: it is in the per-byte cost (section 5) |
+
+  Three operators have their own order:
+  - `-`: one checked charge of base plus `ARITH_COST_PER_ARG` before
+    the first argument's atom check, then per subsequent argument one
+    checked charge of `ARITH_COST_PER_ARG` plus the *previous*
+    argument's per-byte cost before that argument's atom check, then
+    a final charge of the last argument's per-byte cost, then malloc.
+    With no arguments the base cost is the one charge.
+  - `*`: the first argument's atom check and operand size limit
+    (VM.md section 4) run before any charge. Then per subsequent
+    argument, in order: that argument's atom check and size limit,
+    then one checked charge of the step cost (the base cost rides
+    along with the first step's charge), then the check of the
+    running product's cap. With zero or one argument the base cost
+    is charged after the checks. Malloc last.
   - `sha256tree`: the arity check precedes every charge. The base
     cost accrues without a budget check and rides on the first
-    visited node's charge (every tree has at least one node). Then
-    one checked charge per visited node: a pair charges the pair
-    cost when the walk reaches it, an atom charges the per-byte cost
-    on its length plus one, the leaf tag byte. The traversal order
-    among nodes is not consensus-visible: the only error a walk
-    charge can raise is `cost_exceeded` and the total is
-    order-independent, so an implementation may walk in any order
-    provided it charges each node as the walk reaches it (the
+    visited node's charge. Then one checked charge per visited node:
+    a pair charges the pair cost when the walk reaches it, an atom
+    charges the per-byte cost on its length plus one, the leaf tag
+    byte. The traversal order among nodes is not consensus-visible:
+    the only error a walk charge can raise is `cost_exceeded` and the
+    total is order-independent, so an implementation may walk in any
+    order provided it charges each node as the walk reaches it (the
     soundness rule in section 8). The result's malloc is one final
     checked charge after the walk.
 - Evaluation cost does not include deserialization. A per-byte cost on
