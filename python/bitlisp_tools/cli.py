@@ -39,9 +39,7 @@ from .runner import (
     DEFAULT_MAX_COST,
     ContextError,
     load_context,
-    run_spend,
-    spend_report,
-    spend_witness,
+    report_spend,
 )
 
 _RUN_DOC = """Run one BitLisp spend and report the verdict.
@@ -466,7 +464,7 @@ def main(argv=None):
             tx = load_context(json.load(handle))
         control_block = _optional_hex(args.control_block, "control block")
         annex = _optional_hex(args.annex, "annex")
-        cost, conditions = run_spend(
+        lines = report_spend(
             program, solution, tx, args.input, args.max_cost, control_block, annex
         )
     except BitLispError as exc:
@@ -475,11 +473,8 @@ def main(argv=None):
     except (ContextError, ParseError, OSError, RecursionError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    witness = None
-    if control_block is not None:
-        witness = spend_witness(program, solution, control_block, annex)
     with _pipe_shield():
-        for line in spend_report(cost, conditions, args.max_cost, witness):
+        for line in lines:
             print(line)
     return 0
 

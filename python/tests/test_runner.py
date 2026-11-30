@@ -60,8 +60,8 @@ from bitlisp_tools.runner import (  # noqa: E402
     ContextError,
     load_context,
     render_condition,
+    report_spend,
     run_spend,
-    spend_report,
     spend_witness,
     witness_size,
 )
@@ -439,17 +439,69 @@ def test_witness_size_counts_what_the_transaction_carries():
     assert witness_size(long_witness) == witness_size(witness) - 2 + (3 + 302) + 2
 
 
-def test_spend_report_lines():
-    conditions = (ReserveFee(400),)
-    assert spend_report(7, conditions, 100) == [
+def test_report_spend_lines():
+    program = assemble(CLAIM_PROGRAM)
+    block, context, _ = _committed(program)
+    conditions = [
+        f"CREATE_OUTPUT script_pubkey=0x{SPK_P2WPKH} amount=600",
         "RESERVE_FEE reserve=400",
-        "valid: 1 condition(s), cost 7 of 100",
     ]
-    assert spend_report(7, conditions, 100, [b"\x80", b"\x01"]) == [
-        "RESERVE_FEE reserve=400",
-        "witness: 5 bytes",
-        "valid: 1 condition(s), cost 7 of 100",
+    verdict = "valid: 2 condition(s), cost 1350220 of 11000000000"
+    assert report_spend(program, b"", load_context(_context())) == [
+        *conditions,
+        verdict,
     ]
+    assert report_spend(program, b"", load_context(context), control_block=block) == [
+        *conditions,
+        "witness: 114 bytes",
+        verdict,
+    ]
+
+
+def test_report_spend_counts_the_annex():
+    # The asserting program is the claim program plus one 38-byte
+    # condition, 81 bytes, and the three-byte annex is a fifth
+    # element: 1 + 2 + 82 + 33 + 34 + 4.
+    annex = b"\x50\x01\x02"
+    asserting = assemble(
+        f"(q (57 0x{sha_annex(annex).hex()}) (1 0x{SPK_P2WPKH} 600) (80 400))"
+    )
+    block, context, _ = _committed(asserting)
+    lines = report_spend(
+        asserting, b"", load_context(context), control_block=block, annex=annex
+    )
+    assert lines[-2] == "witness: 156 bytes"
+
+
+def test_witness_form_spends_the_selected_input():
+    # The committed coin sits second, behind a plain input worth 5,
+    # and a refusal names the index it was asked to spend.
+    program = assemble(f"(q (1 0x{SPK_P2WPKH} 600) (80 405))")
+    block, context, _ = _committed(program)
+    plain = {"txid": "22" * 32, "index": 0, "script_pubkey": SPK_P2WPKH, "amount": 5}
+    context["inputs"].insert(0, plain)
+    tx = load_context(context)
+    _, conditions = run_spend(program, b"", tx, input_index=1, control_block=block)
+    assert conditions[1] == ReserveFee(405)
+    with pytest.raises(ContextError, match="not a spend of input 1"):
+        run_spend(assemble("(q)"), b"", tx, input_index=1, control_block=block)
+    with pytest.raises(ContextError, match="not a spend of input 0"):
+        run_spend(program, b"", tx, input_index=0, control_block=block)
+
+
+def test_witness_form_refuses_what_base_consensus_would():
+    # A scriptSig on a taproot spend, and a control block whose
+    # first byte is the annex tag, which a witness would read as an
+    # annex and leave three elements behind.
+    program = assemble(CLAIM_PROGRAM)
+    block, context, _ = _committed(program)
+    signed = json.loads(json.dumps(context))
+    signed["inputs"][0]["script_sig"] = "00"
+    with pytest.raises(ContextError, match="carries a scriptSig"):
+        run_spend(program, b"", load_context(signed), control_block=block)
+    tagged = b"\x50" + block[1:]
+    with pytest.raises(ContextError, match="reads as an annex"):
+        run_spend(program, b"", load_context(context), control_block=tagged)
 
 
 # The command.
@@ -493,17 +545,20 @@ def test_cli_witness_form_unusable_input_exit_two(tmp_path, ctx_file, capsys):
     path.write_text(json.dumps(context))
     # A block for another program, hex that does not decode, a
     # context that states the identity, and an annex with no block.
-    for argv in (
-        ["(q)", str(path), "-c", block.hex()],
-        [CLAIM_PROGRAM, str(path), "-c", "d0zz"],
-        [CLAIM_PROGRAM, ctx_file, "-c", block.hex()],
-        [CLAIM_PROGRAM, str(path), "--annex", "50"],
-        [CLAIM_PROGRAM, str(path), "-c", block.hex(), "--annex", "5"],
+    for argv, refusal in (
+        (["(q)", str(path), "-c", block.hex()], "not a spend of input 0: "),
+        ([CLAIM_PROGRAM, str(path), "-c", "d0zz"], "control block is not hex: "),
+        ([CLAIM_PROGRAM, ctx_file, "-c", block.hex()], "input 0 states an identity"),
+        ([CLAIM_PROGRAM, str(path), "--annex", "50"], "an annex needs a control"),
+        (
+            [CLAIM_PROGRAM, str(path), "-c", block.hex(), "--annex", "5"],
+            "annex is not hex: ",
+        ),
     ):
         assert cli.main(argv) == 2
         captured = capsys.readouterr()
         assert captured.out == ""
-        assert captured.err.startswith("error: ")
+        assert captured.err.startswith("error: " + refusal)
 
 
 def test_cli_witness_form_annex_verdict_exit_one(tmp_path, capsys):

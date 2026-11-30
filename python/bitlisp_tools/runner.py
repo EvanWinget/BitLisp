@@ -239,8 +239,11 @@ def run_spend(
     its computed conditions will require, a witness-form target that
     states an identity or an annex hash the witness is there to
     derive, an annex without a control block or not beginning 0x50,
-    or a control block base consensus would refuse for this program
-    and scriptPubKey, which is a wrong context and not a verdict.
+    or a witness-form spend base consensus would refuse before any
+    BitLisp rule runs, which is a wrong context and not a verdict: a
+    control block that does not fit this program and scriptPubKey,
+    one beginning 0x50, which a witness reads as an annex, or a
+    target carrying a scriptSig, which a taproot spend never does.
     """
     if not 0 <= input_index < len(tx.inputs):
         raise ContextError(
@@ -268,8 +271,18 @@ def run_spend(
                 f"input {input_index} states an identity or an annex hash, which "
                 "a spend under a control block derives from its witness"
             )
-        if annex is not None and annex[:1] != bytes([ANNEX_TAG]):
+        tag = bytes([ANNEX_TAG])
+        if annex is not None and annex[:1] != tag:
             raise ContextError(f"an annex begins with the byte {ANNEX_TAG:#04x}")
+        if control_block[:1] == tag:
+            raise ContextError(
+                f"a control block beginning {ANNEX_TAG:#04x} reads as an annex"
+            )
+        if target.script_sig:
+            raise ContextError(
+                f"input {input_index} carries a scriptSig, which a taproot "
+                "spend leaves empty"
+            )
         witness = spend_witness(program, solution, control_block, annex)
         try:
             cost, spent = evaluate_spend(target, witness, max_cost)
@@ -281,12 +294,25 @@ def run_spend(
     return cost, spent.conditions
 
 
-def spend_report(cost, conditions, max_cost, witness=None):
-    """The display lines of a valid spend: each condition, the
-    witness's size when the spend ran in the witness form, and the
-    verdict with the cost."""
+def report_spend(
+    program,
+    solution,
+    tx,
+    input_index=0,
+    max_cost=DEFAULT_MAX_COST,
+    control_block=None,
+    annex=None,
+):
+    """Runs the spend as run_spend does and returns the display
+    lines of a valid one: each condition, the witness's size when
+    the spend ran in the witness form, and the verdict with the
+    cost."""
+    cost, conditions = run_spend(
+        program, solution, tx, input_index, max_cost, control_block, annex
+    )
     lines = [render_condition(condition) for condition in conditions]
-    if witness is not None:
+    if control_block is not None:
+        witness = spend_witness(program, solution, control_block, annex)
         lines.append(f"witness: {witness_size(witness)} bytes")
     lines.append(f"valid: {len(conditions)} condition(s), cost {cost} of {max_cost}")
     return lines

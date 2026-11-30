@@ -45,7 +45,7 @@ lines.
 | `spend <program> [<solution>]` | the full pipeline against the loaded context: evaluation, condition parsing, validation, printing each condition and the verdict, run as a witness when a control block is set |
 | `asm <sexpr>` | serialized bytecode hex for the text |
 | `disasm <hex>` | text for the serialized bytecode hex |
-| `tx [<path>]` | load a JSON transaction context, or show the loaded one |
+| `tx [<path>]` | load a JSON transaction context, or show the loaded one, a load clearing the control block and the annex |
 | `input <n>` | select the transaction input being spent, clearing the control block and the annex |
 | `controlblock [<hex> \| off]` | show, set, or clear the control block `spend` runs under |
 | `annex [<hex> \| off]` | show, set, or clear the annex the witness carries under a control block |

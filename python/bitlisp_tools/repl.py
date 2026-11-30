@@ -109,9 +109,7 @@ from .runner import (
     DEFAULT_MAX_COST,
     ContextError,
     load_context,
-    run_spend,
-    spend_report,
-    spend_witness,
+    report_spend,
 )
 from .stepper import APPLY_OP, EVAL, DebugMachine
 
@@ -310,7 +308,7 @@ class BitLispShell(cmd.Cmd):
             print("error: no transaction context loaded, use tx <path>")
             return
         program, solution = self._programs(arg, "spend")
-        cost, conditions = run_spend(
+        lines = report_spend(
             program,
             solution,
             self.context,
@@ -319,10 +317,7 @@ class BitLispShell(cmd.Cmd):
             self.control_block,
             self.annex,
         )
-        witness = None
-        if self.control_block is not None:
-            witness = spend_witness(program, solution, self.control_block, self.annex)
-        for line in spend_report(cost, conditions, self.max_cost, witness):
+        for line in lines:
             print(line)
 
     @_survives
@@ -352,7 +347,8 @@ class BitLispShell(cmd.Cmd):
     @_survives
     def do_tx(self, arg):
         """tx [<path>]: load a JSON transaction context, or show
-        the loaded one."""
+        the loaded one. Loading clears the control block and the
+        annex."""
         path = arg.strip()
         if path:
             self._load_context(path)
@@ -381,7 +377,8 @@ class BitLispShell(cmd.Cmd):
 
     @_survives
     def do_input(self, arg):
-        """input <n>: select the transaction input being spent."""
+        """input <n>: select the transaction input being spent,
+        clearing the control block and the annex."""
         if self.context is None:
             print("error: no transaction context loaded, use tx <path>")
             return
