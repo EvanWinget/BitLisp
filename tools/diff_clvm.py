@@ -57,6 +57,7 @@ Usage:
 import argparse
 import random
 import sys
+from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -270,24 +271,27 @@ class Generator:
             value = r.choice((-1, size + 1, 2**31, r.randint(-(2**40), 2**40)))
         atom = int_to_atom(value)
         if value >= 0 and r.random() < 0.15:
-            # Padding within the four-byte cap keeps an in-range value
-            # valid. A small share pads past the cap on purpose: the
-            # zero-padded spelling of an oversized index is a distinct
-            # bad_index shape the wild values above never produce.
-            room = 4 - len(atom)
-            if room > 0 and r.random() >= 0.2:
-                atom = b"\x00" * r.randint(1, room) + atom
-            else:
-                atom = b"\x00" * (max(room, 0) + r.randint(1, 3)) + atom
+            atom = self.pad_near_cap(atom, b"\x00")
         return atom
+
+    def pad_near_cap(self, atom, pad):
+        # Redundant leading bytes on an index or a shift count.
+        # Padding within the four-byte cap keeps an in-range value
+        # valid. A small share pads past the cap on purpose: the
+        # padded spelling of an oversized value is a distinct
+        # bad_index shape the wild values never produce.
+        r = self.rng
+        room = 4 - len(atom)
+        if room > 0 and r.random() >= 0.2:
+            return pad * r.randint(1, room) + atom
+        return pad * (max(room, 0) + r.randint(1, 3)) + atom
 
     def substr_program(self):
         r = self.rng
         data = self.atom_int()
         args = b""
-        for _ in range(r.randint(0, 1)):
+        for _ in range(r.randint(1, 2)):
             args = ((b"\x01", self.index_atom(len(data))), args)
-        args = ((b"\x01", self.index_atom(len(data))), args)
         return (self.SUBSTR, ((b"\x01", data), args))
 
     def count_atom(self):
@@ -306,12 +310,7 @@ class Generator:
             value = r.choice((65535, -65535, 65536, -65536, r.randint(-(2**40), 2**40)))
         atom = int_to_atom(value)
         if r.random() < 0.15:
-            pad = b"\xff" if value < 0 else b"\x00"
-            room = 4 - len(atom)
-            if room > 0 and r.random() >= 0.2:
-                atom = pad * r.randint(1, room) + atom
-            else:
-                atom = pad * (max(room, 0) + r.randint(1, 3)) + atom
+            atom = self.pad_near_cap(atom, b"\xff" if value < 0 else b"\x00")
         return atom
 
     def shift_program(self, opcode):
@@ -385,6 +384,106 @@ class Generator:
         return (opcode, args)
 
 
+# The recorded disagreements with the Python oracle, in the order the
+# summary line reports them.
+TOLERATED = (
+    "policy-div",
+    "budget-timing",
+    "apply-cost-timing",
+    "no-operand-limit",
+    "improper-list",
+    "arity-order",
+    "shift-count-conflation",
+)
+
+
+def tolerated(program, env, bl, py):
+    """Names the recorded disagreement that explains a Python-oracle
+    outcome differing from bitlisp's, or returns None when none does.
+
+    Both timing tolerances re-run an implementation without the tight
+    budget and require it to reproduce the other side's outcome, so a
+    disagreement with any other cause still fails the run.
+    """
+    if py == ("err", "policy_div"):
+        # The negative-division policy error, a recorded divergence:
+        # it aborts the Python oracle where consensus keeps
+        # evaluating, so bitlisp's outcome is unconstrained.
+        return "policy-div"
+    if bl == ("err", "cost_exceeded") and py_outcome_matches(
+        run_bitlisp(program, env, MAX_COST), py
+    ):
+        # The Python oracle checks the budget only after an operator
+        # completes, so where consensus bursts mid-operator it runs
+        # on and reports the program's unbounded outcome instead.
+        return "budget-timing"
+    if bl == ("err", "arg_too_long"):
+        # The Python oracle has no operand size limits, so once
+        # consensus rejects an oversized operand its outcome is
+        # unconstrained.
+        return "no-operand-limit"
+    if py == ("err", "cost_exceeded") and py_outcome_matches(
+        bl, run_py(program, env, MAX_COST)
+    ):
+        # The Python oracle checks apply's cost immediately where
+        # consensus defers the check to the applied program's first
+        # charge, so it can burst its budget where consensus reports
+        # the applied program's error.
+        return "apply-cost-timing"
+    if bl == ("err", "bad_arg_list") and py == ("err", "arg_not_pair"):
+        # The Python oracle reports an improper argument list with
+        # the same message as f or r on an atom, so the two classes
+        # are indistinguishable in its output.
+        return "improper-list"
+    if bl == ("err", "wrong_arg_count") and py == ("err", "arg_not_atom"):
+        # On a program that is wrong in both ways (bad arity and a
+        # pair argument), consensus checks arity first while the
+        # Python oracle converts arguments to integers while
+        # iterating, before counting them.
+        return "arity-order"
+    if bl == ("err", "bad_index") and py == ("err", "arg_not_atom"):
+        # The Python oracle reports a pair in a shift count position
+        # with its generic requires-int-args message,
+        # indistinguishable from a pair in the shifted value
+        # position.
+        return "shift-count-conflation"
+    return None
+
+
+def compare(program, env, max_cost, stats):
+    """Runs one program through every implementation and counts the
+    agreement in stats. Returns None, or the mismatch as its kind and
+    the disagreeing outcomes."""
+    bl = run_bitlisp(program, env, max_cost)
+    if max_cost == 0:
+        # Recorded divergence D7: the oracles treat a zero budget as
+        # unlimited, bitlisp fails closed. No program may succeed. An
+        # uncharged check failure wins over the empty budget and is
+        # budget-independent, so it must match the unbounded outcome,
+        # everything else must be cost_exceeded. The oracles are not
+        # consulted.
+        if bl == ("err", "cost_exceeded") or (
+            bl[0] == "err" and bl == run_bitlisp(program, env, MAX_COST)
+        ):
+            stats["d7"] += 1
+            return None
+        return "d7", f"bitlisp={bl}, expected a failure"
+
+    # The consensus oracle: exact agreement required.
+    rs = run_rs(program, env, max_cost)
+    if bl != rs:
+        return "bl-vs-rs", f"bitlisp={bl} chia_rs={rs}"
+    # The secondary oracle: agreement, or a recorded disagreement.
+    py = run_py(program, env, max_cost)
+    if py != bl:
+        reason = tolerated(program, env, bl, py)
+        if reason is None:
+            return "bl-vs-py", f"bitlisp={bl} clvm={py}"
+        stats[reason] += 1
+    stats["ok" if bl[0] == "ok" else "err"] += 1
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=1000)
@@ -395,32 +494,18 @@ def main():
 
     rng = random.Random(args.seed)
     gen = Generator(rng, args.max_depth)
-    stats = {
-        "ok": 0,
-        "err_agree": 0,
-        "d7_zero_budget": 0,
-        "policy_div": 0,
-        "py_budget_timing": 0,
-        "py_apply_cost_timing": 0,
-        "py_no_operand_limit": 0,
-        "py_improper_list_ambiguity": 0,
-        "py_arity_check_order": 0,
-        "py_shift_count_conflation": 0,
-    }
+    stats = Counter()
     failures = 0
-
     for i in range(args.count):
-        program_node = gen.program(args.max_depth)
+        program = serialize(gen.program(args.max_depth))
         # Varied depth so multi-byte paths sometimes resolve to a
         # value instead of always walking into an atom.
-        env_node = gen.value_tree(rng.randint(2, 6))
-        program = serialize(program_node)
-        env = serialize(env_node)
+        env = serialize(gen.value_tree(rng.randint(2, 6)))
         roll = rng.random()
         if roll < 0.84:
             max_cost = MAX_COST
         elif roll < 0.85:
-            max_cost = 0  # divergence D7, asserted below
+            max_cost = 0  # divergence D7, asserted in compare
         elif roll < 0.90:
             max_cost = rng.randint(1, 5000)
         else:
@@ -433,125 +518,21 @@ def main():
             else:
                 max_cost = rng.randint(1, 5000)
 
-        bl = run_bitlisp(program, env, max_cost)
-
-        # Recorded divergence D7: the oracles treat a zero budget as
-        # unlimited, bitlisp fails closed. No program may succeed. An
-        # uncharged check failure wins over the empty budget and is
-        # budget-independent, so it must match the unbounded outcome,
-        # everything else must be cost_exceeded. The oracles are not
-        # consulted.
-        if max_cost == 0:
-            zero_ok = bl == ("err", "cost_exceeded") or (
-                bl[0] == "err" and bl == run_bitlisp(program, env, MAX_COST)
-            )
-            if zero_ok:
-                stats["d7_zero_budget"] += 1
-            else:
-                failures += 1
-                print(f"MISMATCH d7 #{i}: prog={program.hex()} env={env.hex()}")
-                print(f"  max_cost=0 bitlisp={bl}, expected a failure")
-                if failures >= args.max_fails:
-                    break
-            continue
-
-        rs = run_rs(program, env, max_cost)
-        py = run_py(program, env, max_cost)
-
-        # bitlisp vs consensus oracle: exact agreement required.
-        if bl != rs:
+        mismatch = compare(program, env, max_cost, stats)
+        if mismatch is not None:
+            kind, detail = mismatch
             failures += 1
-            print(f"MISMATCH bl-vs-rs #{i}: prog={program.hex()} env={env.hex()}")
-            print(f"  max_cost={max_cost} bitlisp={bl} chia_rs={rs}")
+            print(f"MISMATCH {kind} #{i}: prog={program.hex()} env={env.hex()}")
+            print(f"  max_cost={max_cost} {detail}")
             if failures >= args.max_fails:
                 break
-            continue
 
-        # Secondary oracle. The tolerated disagreements are
-        # documented in the module docstring. Both timing tolerances
-        # re-run an implementation without the tight budget and
-        # require it to reproduce the other side's outcome, so a
-        # disagreement with any other cause still fails the run.
-        py_agrees = False
-        if py == bl:
-            py_agrees = True
-        elif py == ("err", "policy_div"):
-            # The negative-division policy error, a recorded
-            # divergence: it aborts the Python oracle where consensus
-            # keeps evaluating, so bitlisp's outcome is unconstrained.
-            py_agrees = True
-            stats["policy_div"] += 1
-        elif bl == ("err", "cost_exceeded") and py_outcome_matches(
-            run_bitlisp(program, env, MAX_COST), py
-        ):
-            # The Python oracle checks the budget only after an
-            # operator completes, so where consensus bursts
-            # mid-operator it runs on and reports the program's
-            # unbounded outcome instead.
-            py_agrees = True
-            stats["py_budget_timing"] += 1
-        elif bl == ("err", "arg_too_long"):
-            # The Python oracle has no operand size limits, so once
-            # consensus rejects an oversized operand its outcome is
-            # unconstrained.
-            py_agrees = True
-            stats["py_no_operand_limit"] += 1
-        elif py == ("err", "cost_exceeded") and py_outcome_matches(
-            bl, run_py(program, env, MAX_COST)
-        ):
-            # The Python oracle checks apply's cost immediately where
-            # consensus defers the check to the applied program's
-            # first charge, so it can burst its budget where
-            # consensus reports the applied program's error.
-            py_agrees = True
-            stats["py_apply_cost_timing"] += 1
-        elif bl == ("err", "bad_arg_list") and py == ("err", "arg_not_pair"):
-            # The Python oracle reports an improper argument list
-            # with the same message as f or r on an atom, so the two
-            # classes are indistinguishable in its output. The
-            # consensus comparison above already matched the class
-            # exactly.
-            py_agrees = True
-            stats["py_improper_list_ambiguity"] += 1
-        elif bl == ("err", "wrong_arg_count") and py == ("err", "arg_not_atom"):
-            # On a program that is wrong in both ways (bad arity and
-            # a pair argument), consensus checks arity first while
-            # the Python oracle converts arguments to integers while
-            # iterating, before counting them.
-            py_agrees = True
-            stats["py_arity_check_order"] += 1
-        elif bl == ("err", "bad_index") and py == ("err", "arg_not_atom"):
-            # The Python oracle reports a pair in a shift count
-            # position with its generic requires-int-args message,
-            # indistinguishable from a pair in the shifted value
-            # position. The consensus comparison above already
-            # matched the class exactly.
-            py_agrees = True
-            stats["py_shift_count_conflation"] += 1
-
-        if not py_agrees:
-            failures += 1
-            print(f"MISMATCH bl-vs-py #{i}: prog={program.hex()} env={env.hex()}")
-            print(f"  max_cost={max_cost} bitlisp={bl} clvm={py}")
-            if failures >= args.max_fails:
-                break
-            continue
-
-        stats["ok" if bl[0] == "ok" else "err_agree"] += 1
-
-    total = stats["ok"] + stats["err_agree"] + stats["d7_zero_budget"]
     print(
-        f"diff_clvm: {total} compared, {stats['ok']} ok, "
-        f"{stats['err_agree']} errors agreed, "
-        f"{stats['d7_zero_budget']} d7 zero-budget, "
-        f"{stats['policy_div']} tolerated py policy-div, "
-        f"{stats['py_budget_timing']} tolerated py budget-timing, "
-        f"{stats['py_apply_cost_timing']} tolerated py apply-cost-timing, "
-        f"{stats['py_no_operand_limit']} tolerated py no-operand-limit, "
-        f"{stats['py_improper_list_ambiguity']} tolerated py improper-list, "
-        f"{stats['py_arity_check_order']} tolerated py arity-order, "
-        f"{stats['py_shift_count_conflation']} tolerated py shift-count-conflation, "
-        f"{failures} failures"
+        f"diff_clvm: {stats['ok'] + stats['err'] + stats['d7']} compared, "
+        f"{stats['ok']} ok, {stats['err']} errors agreed, "
+        f"{stats['d7']} d7 zero-budget, "
+        + "".join(f"{stats[name]} tolerated py {name}, " for name in TOLERATED)
+        + f"{failures} failures"
     )
     return 1 if failures else 0
 
