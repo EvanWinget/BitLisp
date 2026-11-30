@@ -4,6 +4,8 @@
   capability argument against Script, and how Simplicity, bllsh, and
   BitLisp relate.
 - [execution-plan.md](execution-plan.md): the phased working plan.
+- [plan-history.md](plan-history.md): the full text of plan entries
+  that have landed, with the dated decisions each records.
 - [bitcoin-script-successor-evaluation.md](bitcoin-script-successor-evaluation.md):
   the factual comparison this repo executes against. The section 5
   design obligations are citable from spec and CLAUDE.md.
