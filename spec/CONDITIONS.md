@@ -62,35 +62,41 @@ block without a vocabulary entry are invalid, not reserved:
 
 ## 2. Vocabulary v0
 
-| opcode | condition |
-| --- | --- |
-| `0x01` | `CREATE_OUTPUT` |
-| `0x02` | `CREATE_OUTPUT_TAPROOT` |
-| `0x10` | `ASSERT_SIG_MY_TXID` |
-| `0x11` | `ASSERT_SIG_MY_SCRIPTPUBKEY` |
-| `0x12` | `ASSERT_SIG_MY_AMOUNT` |
-| `0x13` | `ASSERT_SIG_MY_SCRIPTPUBKEY_AMOUNT` |
-| `0x14` | `ASSERT_SIG_MY_TXID_AMOUNT` |
-| `0x15` | `ASSERT_SIG_MY_TXID_SCRIPTPUBKEY` |
-| `0x16` | `ASSERT_SIG_RAW` |
-| `0x17` | `ASSERT_SIG_MY_OUTPOINT` |
-| `0x20` | `ASSERT_LOCKTIME_HEIGHT` |
-| `0x21` | `ASSERT_LOCKTIME_TIME` |
-| `0x22` | `ASSERT_SEQUENCE_HEIGHT` |
-| `0x23` | `ASSERT_SEQUENCE_TIME` |
-| `0x30` | `ASSERT_MY_OUTPOINT` |
-| `0x31` | `ASSERT_MY_TXID` |
-| `0x32` | `ASSERT_MY_SCRIPTPUBKEY` |
-| `0x33` | `ASSERT_MY_AMOUNT` |
-| `0x38` | `ASSERT_MY_TAPTREE` |
-| `0x39` | `ASSERT_MY_ANNEX` |
-| `0x40` | `ANNOUNCE` |
-| `0x41` | `ASSERT_ANNOUNCEMENT` |
-| `0x42` | `ASSURE` |
-| `0x43` | `REQUIRE` |
-| `0x50` | `RESERVE_FEE` |
-| `0x60` | `SEAL` |
-| `0x61` | `SEAL_OUTPUTS` |
+| opcode | condition | cost | validation |
+| --- | --- | --- | --- |
+| `0x01` | `CREATE_OUTPUT` | `CREATE_OUTPUT_COST` | rule 1 |
+| `0x02` | `CREATE_OUTPUT_TAPROOT` | `CREATE_OUTPUT_COST + TAPROOT_TWEAK_COST` | rule 1, after its derivation |
+| `0x10` | `ASSERT_SIG_MY_TXID` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x11` | `ASSERT_SIG_MY_SCRIPTPUBKEY` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x12` | `ASSERT_SIG_MY_AMOUNT` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x13` | `ASSERT_SIG_MY_SCRIPTPUBKEY_AMOUNT` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x14` | `ASSERT_SIG_MY_TXID_AMOUNT` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x15` | `ASSERT_SIG_MY_TXID_SCRIPTPUBKEY` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x16` | `ASSERT_SIG_RAW` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x17` | `ASSERT_SIG_MY_OUTPOINT` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x20` | `ASSERT_LOCKTIME_HEIGHT` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x21` | `ASSERT_LOCKTIME_TIME` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x22` | `ASSERT_SEQUENCE_HEIGHT` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x23` | `ASSERT_SEQUENCE_TIME` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x30` | `ASSERT_MY_OUTPOINT` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x31` | `ASSERT_MY_TXID` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x32` | `ASSERT_MY_SCRIPTPUBKEY` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x33` | `ASSERT_MY_AMOUNT` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x38` | `ASSERT_MY_TAPTREE` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x39` | `ASSERT_MY_ANNEX` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x40` | `ANNOUNCE` | `CONDITION_MESSAGE_COST` | rule 3, announcements, stage 4 |
+| `0x41` | `ASSERT_ANNOUNCEMENT` | `CONDITION_MESSAGE_COST` | rule 3, announcements, stage 4 |
+| `0x42` | `ASSURE` | `CONDITION_MESSAGE_COST` | rule 3, the message ledger, stage 4 |
+| `0x43` | `REQUIRE` | `CONDITION_MESSAGE_COST` | rule 3, the message ledger, stage 4 |
+| `0x50` | `RESERVE_FEE` | `CONDITION_GENERIC_COST` | rule 7, stage 4 |
+| `0x60` | `SEAL` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x61` | `SEAL_OUTPUTS` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+
+The cost column is the entry's cost line: a constant of COSTS.md
+section 10, charged once per occurrence under VALIDATION.md rule 5.
+The validation column names the VALIDATION.md rule the entry is
+checked under and its stage. An assert is checked under the assert
+clause of VALIDATION.md (claims and asserts, rule 2).
 
 ### CREATE_OUTPUT (`0x01`)
 
@@ -113,11 +119,6 @@ conditions claim.
 empty atom is rejected (`bad_condition_arg`). `amount` is a minimally
 encoded integer with 0 <= amount <= 2,100,000,000,000,000 (MAX_MONEY,
 in satoshis). Exactly two arguments, both atoms.
-
-**Cost.** `CREATE_OUTPUT_COST` = 1,350,000 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** VALIDATION.md rule 1.
 
 ### CREATE_OUTPUT_TAPROOT (`0x02`)
 
@@ -158,12 +159,6 @@ satisfy the point derivation above (`bad_condition_arg`).
 script tree. `amount` is a minimally encoded integer with
 0 <= amount <= 2,100,000,000,000,000 (MAX_MONEY, in satoshis).
 Exactly three arguments, all atoms.
-
-**Cost.** `CREATE_OUTPUT_COST + TAPROOT_TWEAK_COST` = 2,650,000
-(COSTS.md section 10), charged after every argument check and
-before the point derivation.
-
-**Validation rule.** VALIDATION.md rule 1, after the derivation above.
 
 ### Signature asserts (`0x10` to `0x17`)
 
@@ -237,14 +232,6 @@ Failure of verification is the error `unsatisfied_sig_assert`. A
 verification with that error, as the `secp_verify` relation
 defines: it is not an operand shape defect.
 
-**Cost, all eight entries.** `CONDITION_SIG_ASSERT_COST` =
-1,300,000 (COSTS.md section 10), charged after every argument
-check. Verification runs in stage 5, after the charge.
-
-**Validation rule, all eight entries.** The assert clause of
-VALIDATION.md (claims and asserts, rule 2), checked under
-VALIDATION.md rule 8. Stage 5.
-
 ### Time asserts (`0x20` to `0x23`)
 
 The four conditions of this family assert facts about the
@@ -296,12 +283,6 @@ which recombination preserves it.
 0 <= height < 500,000,000 (`bad_condition_arg`). Exactly one
 argument, an atom.
 
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 4.
-
 ### ASSERT_LOCKTIME_TIME (`0x21`)
 
 `(0x21 time)`
@@ -316,12 +297,6 @@ charged after every argument check.
 **Arguments.** `time` is a minimally encoded integer with
 500,000,000 <= time <= 4,294,967,295 (`bad_condition_arg`).
 Exactly one argument, an atom.
-
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 4.
 
 ### ASSERT_SEQUENCE_HEIGHT (`0x22`)
 
@@ -340,12 +315,6 @@ charged after every argument check.
 0 <= blocks <= 65,535 (`bad_condition_arg`). Exactly one
 argument, an atom.
 
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 4.
-
 ### ASSERT_SEQUENCE_TIME (`0x23`)
 
 `(0x23 units)`
@@ -363,12 +332,6 @@ charged after every argument check.
 **Arguments.** `units` is a minimally encoded integer with
 0 <= units <= 65,535, counting 512-second units
 (`bad_condition_arg`). Exactly one argument, an atom.
-
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 4.
 
 ### Self asserts (`0x30` to `0x33`, `0x38`, `0x39`)
 
@@ -415,12 +378,6 @@ consumed outpoint's 32 txid bytes followed by its 32-bit index in
 little-endian byte order, the wire serialization
 (`bad_condition_arg`). Exactly one argument, an atom.
 
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 2.
-
 ### ASSERT_MY_TXID (`0x31`)
 
 `(0x31 txid)`
@@ -433,12 +390,6 @@ unconstrained.
 
 **Arguments.** `txid` is an atom of exactly 32 bytes
 (`bad_condition_arg`). Exactly one argument, an atom.
-
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 2.
 
 ### ASSERT_MY_SCRIPTPUBKEY (`0x32`)
 
@@ -454,12 +405,6 @@ consensus accepts, including the empty script, so the empty atom
 is a valid operand here even though CREATE_OUTPUT rejects it as
 claim content. Exactly one argument, an atom.
 
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 2.
-
 ### ASSERT_MY_AMOUNT (`0x33`)
 
 `(0x33 amount)`
@@ -471,12 +416,6 @@ amount equals `amount` numerically
 **Arguments.** `amount` is a minimally encoded integer with
 0 <= amount <= 2,100,000,000,000,000 (MAX_MONEY, in satoshis)
 (`bad_condition_arg`). Exactly one argument, an atom.
-
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 2.
 
 ### ASSERT_MY_TAPTREE (`0x38`)
 
@@ -511,12 +450,6 @@ executes a leaf of some tree, so there is no no-tree case to
 encode, unlike CREATE_OUTPUT_TAPROOT's `merkle_root` operand.
 Exactly two arguments, both atoms.
 
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 2.
-
 ### ASSERT_MY_ANNEX (`0x39`)
 
 `(0x39 annex_hash)`
@@ -539,12 +472,6 @@ attach, remove, or alter an annex without invalidating the spend.
 
 **Arguments.** `annex_hash` is an atom of exactly 32 bytes
 (`bad_condition_arg`). Exactly one argument.
-
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 2.
 
 ### Message family (`0x40` to `0x43`)
 
@@ -610,11 +537,6 @@ it. An announcement no assert reads constrains nothing.
 **Arguments.** `namespace` and `payload` are atoms of 0 to 1024
 bytes (`bad_condition_arg`). Exactly two arguments, both atoms.
 
-**Cost.** `CONDITION_MESSAGE_COST` = 700 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** VALIDATION.md rule 3 (announcements). Stage 4.
-
 ### ASSERT_ANNOUNCEMENT (`0x41`)
 
 `(0x41 mode namespace payload announcer...)`
@@ -633,11 +555,6 @@ many, may read the same announcement. Violation is
 specifier operands VALIDATION.md rule 3 states for `mode`, in
 rule 3's order. Exactly 3 + n arguments, where n is the mode's
 operand count (`bad_condition_arity`).
-
-**Cost.** `CONDITION_MESSAGE_COST` = 700 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** VALIDATION.md rule 3 (announcements). Stage 4.
 
 ### ASSURE (`0x42`)
 
@@ -661,12 +578,6 @@ the specifier operands VALIDATION.md rule 3 states for the
 requirer half, in rule 3's order. Exactly 2 + n arguments, where
 n is the requirer half's operand count (`bad_condition_arity`).
 
-**Cost.** `CONDITION_MESSAGE_COST` = 700 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** VALIDATION.md rule 3 (the message ledger).
-Stage 4.
-
 ### REQUIRE (`0x43`)
 
 `(0x43 mode message assurer...)`
@@ -686,12 +597,6 @@ bytes, then the specifier operands for the assurer half, in rule
 3's order. Exactly 2 + n arguments, where n is the assurer half's
 operand count (`bad_condition_arity`).
 
-**Cost.** `CONDITION_MESSAGE_COST` = 700 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** VALIDATION.md rule 3 (the message ledger).
-Stage 4.
-
 ### RESERVE_FEE (`0x50`)
 
 `(0x50 reserve)`
@@ -704,12 +609,6 @@ least the sum of every fee reserve of every BitLisp input
 **Arguments.** `reserve` is a minimally encoded integer with
 0 <= reserve <= 2,100,000,000,000,000 (MAX_MONEY, in satoshis)
 (`bad_condition_arg`). Exactly one argument, an atom.
-
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** VALIDATION.md rule 7 (the fee reserve).
-Stage 4.
 
 ### Seals (`0x60` and `0x61`)
 
@@ -779,12 +678,6 @@ the txid commits to the outputs hash's preimage.
 the byte order outpoints carry (`bad_condition_arg`). Exactly one
 argument, an atom.
 
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 4.
-
 ### SEAL_OUTPUTS (`0x61`)
 
 `(0x61 outputs_hash)`
@@ -798,9 +691,3 @@ stay unconstrained.
 
 **Arguments.** `outputs_hash` is an atom of exactly 32 bytes
 (`bad_condition_arg`). Exactly one argument, an atom.
-
-**Cost.** `CONDITION_GENERIC_COST` = 200 (COSTS.md section 10),
-charged after every argument check.
-
-**Validation rule.** The assert clause of VALIDATION.md
-(claims and asserts, rule 2). Stage 4.
