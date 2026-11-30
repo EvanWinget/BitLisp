@@ -1,11 +1,13 @@
 # Plan history
 
-The full text of execution plan entries that have landed, moved
-here unchanged on 2026-11-29 so that `execution-plan.md` stays a
-skeleton a reader can take in at one sitting. Nothing here is
-superseded by the move: every dated decision below remains in
+The full text of the execution plan entries that were condensed to
+a line on 2026-11-29, so that `execution-plan.md` stays a skeleton
+a reader can take in at one sitting. Most have landed. Units 7 and
+9 are still open and appear here for their history. Each entry is
+the plan's own wording, unchanged. The typed v1 ledger is the
+second half of an entry whose first half stayed in the plan. Nothing here
+is superseded by the move: every dated decision below remains in
 force unless a later entry or a record document says otherwise.
-The entries keep the plan's own order and wording.
 
 ## Phase 2
 
