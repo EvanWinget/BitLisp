@@ -336,9 +336,9 @@ The mod hashes, pinned in `python/tests/test_vault_puzzles.py`:
 
 ```
 $ bitlisp-compile -T puzzles/vault/vault.bl -I puzzles/lib -I puzzles/vault
-802e8fda9a74a0fdf0170b2e974ae3d9b91805c4f7640997f05b1b0d0268dc13
+009950eea26d3a965a1c868d2ed809e1ff39396a974cf7c2249346c52ca61888
 $ bitlisp-compile -T puzzles/vault/triggered.bl -I puzzles/lib -I puzzles/vault
-8c7afe4710a59fc8dfa7534f0fef404b45acb8dc494b681e17f1b08f4609b461
+640dc70d77db784e34d62354ff203834d272a9727d99150781a2196d43368ede
 ```
 
 An instance's merkle root is the curried tree hash, printable
@@ -353,10 +353,10 @@ $ bitlisp-compile puzzles/vault/vault.bl -I puzzles/lib -I puzzles/vault \
 
 Measured through the single-spend runner at the provisional
 constants, evaluation and condition charges together: a trigger
-spend with no revault costs 4,054,131 and one with a revault
-claim 6,704,696, a keyless recovery 1,407,940, a matured
-withdrawal 49,468, a consolidation leader with two followers
-1,418,898, and a follower 57,496. Each is exactly 1,300,000 below
+spend with no revault costs 4,079,763 and one with a revault
+claim 6,730,328, a keyless recovery 1,421,574, a matured
+withdrawal 61,466, a consolidation leader with two followers
+1,432,532, and a follower 71,130. Each is exactly 1,300,000 below
 the same spend under ASSERT_MY_TAPROOT, the derivation assert decision 29
 has since removed, the point multiplication
 the taptree assert does not run because base consensus already
