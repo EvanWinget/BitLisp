@@ -30,6 +30,11 @@
 - [condition-comparison.md](condition-comparison.md): informative
   side-by-side of Chia's deployed condition vocabulary and BitLisp's
   v0 vocabulary, plus the validation-layer architecture comparison.
+- [glossary.md](glossary.md): Bitcoin terms beside the Chia terms
+  they correspond to.
+- [puzzles/vault.md](puzzles/vault.md) and
+  [puzzles/singleton.md](puzzles/singleton.md): the two benchmark
+  puzzles written so far, their designs and measurements.
 - [lang/syntax.md](lang/syntax.md): the text s-expression syntax
   read and written by the Phase 3 front end, with the printer normal
   form and the round-trip guarantee.

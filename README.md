@@ -33,16 +33,17 @@ read:
 
 | path | lines | role |
 | --- | --- | --- |
-| `vectors/` | data | the test vector corpus, the source of truth for behavior |
+| `vectors/` | data | the test vector corpus, the source of truth for behavior, its case shapes in [vectors/README.md](vectors/README.md) |
 | `python/tests/` | 10,300 | unit tests and property-based invariants |
-| `tools/` | 2,900 | the vector runner, the differential harnesses against the oracles, the mutation harness |
+| `tools/` | 2,900 | the vector runner, the differential harnesses against the oracles, the mutation harness. The vendored Bitcoin Core test framework under `tools/oracle/` is not counted |
 | `python/bitlisp_tools/` | 3,850 | authoring tools: the compiler, the REPL and debugger, the single-spend runner. Not consensus |
 | `puzzles/` | 600 | benchmark programs written in the authoring language |
-| `docs/` | 6,300 | the reasons: decision records, the evaluation, the plan. [docs/README.md](docs/README.md) indexes them |
+| `docs/` | 6,200 | the reasons: decision records, the evaluation, the plan. [docs/README.md](docs/README.md) indexes them |
 
-Every area has a line ceiling that `ci/lint/size_budget.py`
-enforces, so a change that grows one says so. Run it with
-`--report` for current sizes.
+Every tracked file outside vendored material and vector data
+counts toward a line ceiling that `ci/lint/size_budget.py`
+enforces, so growth past a ceiling is an edit a reviewer sees.
+`python3 ci/lint/size_budget.py --report` prints current sizes.
 
 ## Running the suite
 
