@@ -18,6 +18,15 @@ from bitlisp import (  # noqa: E402
     parse_conditions,
     run,
 )
+from bitlisp.commitment import (  # noqa: E402
+    BITLISP_LEAF_VERSION,
+    ControlBlock,
+    merkle_root,
+    sha_annex,
+    tapleaf_hash,
+    taproot_script_pubkey,
+    tree_hash,
+)
 from bitlisp.conditions import (  # noqa: E402
     ASSERT_SIG_MY_TXID,
     ASSERT_SIG_RAW,
@@ -52,8 +61,11 @@ from bitlisp_tools.runner import (  # noqa: E402
     load_context,
     render_condition,
     run_spend,
+    spend_report,
+    spend_witness,
+    witness_size,
 )
-from support import filler_identity_json  # noqa: E402
+from support import NUMS, filler_identity_json  # noqa: E402
 
 SPK_TAPROOT = "5120" + "aa" * 32
 SPK_P2WPKH = "0014" + "99" * 20
@@ -298,6 +310,148 @@ def test_run_spend_rejects_target_without_identity():
             run_spend(assemble("(q)"), b"", tx)
 
 
+# The witness form.
+
+
+def _committed(program, path=b""):
+    """The control block of a spend of program and the context of a
+    transaction spending the output that commits to it under the
+    nothing-up-my-sleeve key, with path the leaf's merkle path."""
+    leaf_script = tree_hash(program)
+    root = merkle_root(tapleaf_hash(BITLISP_LEAF_VERSION, leaf_script), path)
+    entry = {
+        "txid": "11" * 32,
+        "index": 0,
+        "script_pubkey": taproot_script_pubkey(NUMS, root).hex(),
+        "amount": 1000,
+    }
+    block = ControlBlock.build(NUMS, leaf_script, path).serialize()
+    return block, _context(inputs=[entry]), root
+
+
+def test_witness_form_matches_the_view_form():
+    program = assemble(CLAIM_PROGRAM)
+    block, context, _ = _committed(program)
+    viewed = run_spend(program, b"", load_context(_context()))
+    assert run_spend(program, b"", load_context(context), control_block=block) == (
+        viewed
+    )
+
+
+def test_witness_form_derives_the_identity_a_taptree_assert_reads():
+    # The program is the atom 1, so the solution is the condition
+    # list, and its taptree assert names the root of a two-leaf tree
+    # the context never states.
+    sibling = b"\x77" * 32
+    block, context, root = _committed(assemble("1"), sibling)
+    solution = assemble(
+        f"((56 0x{NUMS.hex()} 0x{root.hex()}) (1 0x{SPK_P2WPKH} 600) (80 400))"
+    )
+    tx = load_context(context)
+    _, conditions = run_spend(assemble("1"), solution, tx, control_block=block)
+    assert conditions[0] == AssertMyTaptree(NUMS, root)
+    wrong = assemble(f"((56 0x{NUMS.hex()} 0x{'00' * 32}) (1 0x{SPK_P2WPKH} 600))")
+    with pytest.raises(BitLispError) as excinfo:
+        run_spend(assemble("1"), wrong, tx, control_block=block)
+    assert excinfo.value.code == "unsatisfied_taptree_assert"
+
+
+def test_witness_form_rejects_a_block_for_another_program():
+    # Base consensus would refuse the spend, so it is a wrong
+    # context and never a verdict.
+    block, context, _ = _committed(assemble(CLAIM_PROGRAM))
+    with pytest.raises(ContextError, match="not a spend of input 0"):
+        run_spend(assemble("(q)"), b"", load_context(context), control_block=block)
+    with pytest.raises(ContextError, match="not a spend of input 0"):
+        run_spend(
+            assemble(CLAIM_PROGRAM), b"", load_context(context), control_block=b"\xd0"
+        )
+
+
+@pytest.mark.parametrize(
+    "stated", ["tapleaf", "merkle_root", "internal_key", "annex_hash"]
+)
+def test_witness_form_rejects_a_stated_identity(stated):
+    program = assemble(CLAIM_PROGRAM)
+    block, context, _ = _committed(program)
+    context["inputs"][0][stated] = "22" * 32
+    with pytest.raises(ContextError, match="derives from its witness"):
+        run_spend(program, b"", load_context(context), control_block=block)
+
+
+def test_witness_form_applies_the_element_bound():
+    # A 10,001-byte solution the program never reads: the view form
+    # runs it, and the witness form rejects the element as a
+    # validator would.
+    program = assemble(CLAIM_PROGRAM)
+    block, context, _ = _committed(program)
+    solution = b"\x01" * 9_998
+    assert len(spend_witness(program, solution, block)[0]) == 10_001
+    run_spend(program, solution, load_context(_context()))
+    with pytest.raises(BitLispError) as excinfo:
+        run_spend(program, solution, load_context(context), control_block=block)
+    assert excinfo.value.code == "bad_witness"
+
+
+def test_witness_form_annex_rule():
+    annex = b"\x50\x01\x02"
+    plain = assemble(CLAIM_PROGRAM)
+    block, context, _ = _committed(plain)
+    with pytest.raises(BitLispError) as excinfo:
+        run_spend(plain, b"", load_context(context), control_block=block, annex=annex)
+    assert excinfo.value.code == "unasserted_annex"
+    asserting = assemble(
+        f"(q (57 0x{sha_annex(annex).hex()}) (1 0x{SPK_P2WPKH} 600) (80 400))"
+    )
+    block, context, _ = _committed(asserting)
+    tx = load_context(context)
+    _, conditions = run_spend(asserting, b"", tx, control_block=block, annex=annex)
+    assert conditions[0] == AssertMyAnnex(sha_annex(annex))
+    with pytest.raises(BitLispError) as excinfo:
+        run_spend(asserting, b"", tx, control_block=block)
+    assert excinfo.value.code == "unsatisfied_annex_assert"
+
+
+def test_annex_needs_the_witness_form_and_its_tag():
+    program = assemble(CLAIM_PROGRAM)
+    with pytest.raises(ContextError, match="needs a control block"):
+        run_spend(program, b"", load_context(_context()), annex=b"\x50")
+    block, context, _ = _committed(program)
+    for untagged in (b"", b"\x51\x00"):
+        with pytest.raises(ContextError, match="begins with the byte 0x50"):
+            run_spend(
+                program, b"", load_context(context), control_block=block, annex=untagged
+            )
+
+
+def test_witness_size_counts_what_the_transaction_carries():
+    # One count byte, then each element behind its one-byte length:
+    # the nil solution, the one-byte program, the 32-byte leaf
+    # script, and the 33-byte control block.
+    block, _, _ = _committed(assemble("1"))
+    witness = spend_witness(assemble("1"), b"", block)
+    assert [len(element) for element in witness] == [1, 1, 32, 33]
+    assert witness_size(witness) == 1 + (1 + 1) + (1 + 1) + (1 + 32) + (1 + 33)
+    # An element of 253 bytes or more takes a three-byte length, and
+    # the annex is a fifth element.
+    long_witness = spend_witness(assemble("1"), b"\x01" * 300, block, b"\x50")
+    assert len(long_witness[0]) == 302
+    assert witness_size(long_witness) == witness_size(witness) - 2 + (3 + 302) + 2
+
+
+def test_spend_report_lines():
+    conditions = (ReserveFee(400),)
+    assert spend_report(7, conditions, 100) == [
+        "RESERVE_FEE reserve=400",
+        "valid: 1 condition(s), cost 7 of 100",
+    ]
+    assert spend_report(7, conditions, 100, [b"\x80", b"\x01"]) == [
+        "RESERVE_FEE reserve=400",
+        "witness: 5 bytes",
+        "valid: 1 condition(s), cost 7 of 100",
+    ]
+
+
 # The command.
 
 
@@ -315,6 +469,50 @@ def test_cli_valid_transcript(ctx_file, capsys):
         "RESERVE_FEE reserve=400\n"
         "valid: 2 condition(s), cost 1350220 of 11000000000\n"
     )
+
+
+def test_cli_witness_form_transcript(tmp_path, capsys):
+    block, context, _ = _committed(assemble(CLAIM_PROGRAM))
+    path = tmp_path / "ctx.json"
+    path.write_text(json.dumps(context))
+    assert cli.main([CLAIM_PROGRAM, str(path), "--control-block", block.hex()]) == 0
+    # 114 bytes: the count, the nil solution, the 43-byte program,
+    # the leaf script, and the control block, each behind one length
+    # byte, 1 + 2 + 44 + 33 + 34.
+    assert capsys.readouterr().out == (
+        f"CREATE_OUTPUT script_pubkey=0x{SPK_P2WPKH} amount=600\n"
+        "RESERVE_FEE reserve=400\n"
+        "witness: 114 bytes\n"
+        "valid: 2 condition(s), cost 1350220 of 11000000000\n"
+    )
+
+
+def test_cli_witness_form_unusable_input_exit_two(tmp_path, ctx_file, capsys):
+    block, context, _ = _committed(assemble(CLAIM_PROGRAM))
+    path = tmp_path / "committed.json"
+    path.write_text(json.dumps(context))
+    # A block for another program, hex that does not decode, a
+    # context that states the identity, and an annex with no block.
+    for argv in (
+        ["(q)", str(path), "-c", block.hex()],
+        [CLAIM_PROGRAM, str(path), "-c", "d0zz"],
+        [CLAIM_PROGRAM, ctx_file, "-c", block.hex()],
+        [CLAIM_PROGRAM, str(path), "--annex", "50"],
+        [CLAIM_PROGRAM, str(path), "-c", block.hex(), "--annex", "5"],
+    ):
+        assert cli.main(argv) == 2
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err.startswith("error: ")
+
+
+def test_cli_witness_form_annex_verdict_exit_one(tmp_path, capsys):
+    block, context, _ = _committed(assemble(CLAIM_PROGRAM))
+    path = tmp_path / "ctx.json"
+    path.write_text(json.dumps(context))
+    argv = [CLAIM_PROGRAM, str(path), "-c", block.hex(), "--annex", "50"]
+    assert cli.main(argv) == 1
+    assert capsys.readouterr().err.startswith("invalid: unasserted_annex: ")
 
 
 def test_cli_invalid_exit_one(ctx_file, capsys):

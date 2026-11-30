@@ -11,6 +11,10 @@ Evaluation:
 Transaction context:
     tx [<path>]                    load a JSON context, or show it
     input <n>                      select the input being spent
+    controlblock [<hex> | off]     show, set, or clear the control
+                                   block spend runs under
+    annex [<hex> | off]            show, set, or clear the annex the
+                                   witness carries
     maxcost [<n>]                  show or set the cost budget
 
 Definitions:
@@ -105,8 +109,9 @@ from .runner import (
     DEFAULT_MAX_COST,
     ContextError,
     load_context,
-    render_condition,
     run_spend,
+    spend_report,
+    spend_witness,
 )
 from .stepper import APPLY_OP, EVAL, DebugMachine
 
@@ -129,6 +134,19 @@ def _declaration_line(stripped):
         and tokens[0][0] == "("
         and tokens[1][0] in DECLARATION_KEYWORDS
     )
+
+
+def _hex_setting(current, arg):
+    """The value a show, set, or clear line leaves a hex setting at:
+    unchanged for a bare line, None for off, else the line's bytes."""
+    text = arg.strip()
+    if not text:
+        return current
+    return None if text == "off" else bytes.fromhex(text)
+
+
+def _hex_text(value):
+    return "off" if value is None else value.hex()
 
 
 def _survives(method):
@@ -178,6 +196,8 @@ class BitLispShell(cmd.Cmd):
         self.context = None
         self.context_path = None
         self.input_index = 0
+        self.control_block = None
+        self.annex = None
         self.max_cost = DEFAULT_MAX_COST
         self.include_paths = ()
         self.loaded_includes = set()
@@ -284,17 +304,26 @@ class BitLispShell(cmd.Cmd):
     @_survives
     def do_spend(self, arg):
         """spend <program> [<solution>]: the full spend pipeline
-        against the loaded transaction context."""
+        against the loaded transaction context, as a witness when a
+        control block is set."""
         if self.context is None:
             print("error: no transaction context loaded, use tx <path>")
             return
         program, solution = self._programs(arg, "spend")
         cost, conditions = run_spend(
-            program, solution, self.context, self.input_index, self.max_cost
+            program,
+            solution,
+            self.context,
+            self.input_index,
+            self.max_cost,
+            self.control_block,
+            self.annex,
         )
-        for condition in conditions:
-            print(render_condition(condition))
-        print(f"valid: {len(conditions)} condition(s), cost {cost} of {self.max_cost}")
+        witness = None
+        if self.control_block is not None:
+            witness = spend_witness(program, solution, self.control_block, self.annex)
+        for line in spend_report(cost, conditions, self.max_cost, witness):
+            print(line)
 
     @_survives
     def do_asm(self, arg):
@@ -341,7 +370,14 @@ class BitLispShell(cmd.Cmd):
         with open(path) as handle:
             self.context = load_context(json.load(handle))
         self.context_path = path
-        self.input_index = 0
+        self._select_input(0)
+
+    def _select_input(self, index):
+        """A control block and an annex belong to one input's spend,
+        so selecting an input clears both."""
+        self.input_index = index
+        self.control_block = None
+        self.annex = None
 
     @_survives
     def do_input(self, arg):
@@ -353,7 +389,22 @@ class BitLispShell(cmd.Cmd):
         if not 0 <= index < len(self.context.inputs):
             print(f"error: input {index} out of range")
             return
-        self.input_index = index
+        self._select_input(index)
+
+    @_survives
+    def do_controlblock(self, arg):
+        """controlblock [<hex> | off]: show, set, or clear the control
+        block. With one set, spend assembles the witness and runs it
+        as a validator would."""
+        self.control_block = _hex_setting(self.control_block, arg)
+        print(f"controlblock: {_hex_text(self.control_block)}")
+
+    @_survives
+    def do_annex(self, arg):
+        """annex [<hex> | off]: show, set, or clear the annex the
+        witness carries under a control block."""
+        self.annex = _hex_setting(self.annex, arg)
+        print(f"annex: {_hex_text(self.annex)}")
 
     @_survives
     def do_maxcost(self, arg):
@@ -741,7 +792,7 @@ def main(argv=None):
         if not 0 <= index < len(shell.context.inputs):
             print(f"error: input {index} out of range", file=sys.stderr)
             return 2
-        shell.input_index = index
+        shell._select_input(index)
     elif args.input is not None:
         # Loading a context later resets the selection to 0, so a
         # flag accepted here would be silently discarded.
