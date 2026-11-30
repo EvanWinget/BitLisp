@@ -151,16 +151,8 @@ The totals agree with charging malloc on the result, the interleaving
 (section 1) does not.
 
 `substr`'s flat cost is safe only under a shared-bytes result
-representation. The consensus oracle returns a view into the parent
-atom, doing constant work per slice, and the cost models that. An
-implementation that copies on slice does work proportional to the
-result while charging a cost that does not grow with it, and a
-program can repeat large slices of one large atom until the copying
-dwarfs the budget, a validation denial of service. A hardened
-implementation must therefore slice by reference. The Python
-reference copies, which is acceptable in a spec artifact that never
-validates adversarial input, and any consensus-facing implementation
-must not inherit that shortcut.
+representation: an implementation must slice by reference, doing
+constant work per slice.
 
 ## 6. Bitwise family
 
@@ -206,39 +198,9 @@ argument atoms at their actual length, redundant encoding bytes
 included, like everywhere else, and the hashed bytes are exactly the
 costed bytes.
 
-`secp_verify` has no per-byte term because every argument width is
-fixed by its shape checks, and no malloc because every result is a
-shared constant. The constant is PROVISIONAL: the operator has no
-CLVM oracle to inherit from, so the value adopts the magnitude of the
-consensus oracle's ECDSA verify pending the Phase 4 measurement
-recorded in the VM record's D2 entry
-([docs/vm-record.md](../docs/vm-record.md)). The
-empty-signature branch charges the
-same flat cost in v0, with a cheaper price explicitly left as a
-Phase 4 question there.
-
-`sha256tree`'s per-byte term prices each visited atom's actual bytes
-plus one, the leaf tag byte, at `sha256`'s 2 per byte. The pair
-constant 460 covers a pair node's own SHA-256 invocation, whose input
-is always the tag byte and two 32-byte child hashes. The result atom
-is always exactly 32 bytes, so its malloc is a flat 320 charged after
-the walk. The constants are the consensus oracle's own, carried
-behind its release flag (divergence D9), and every visited node
-counts: the walk follows structure without deduplicating sharing, so
-a subtree reachable twice is charged twice.
-
-`sha256tree`'s per-node charging is load-bearing for more than the
-error class at the budget boundary. Evaluation builds shared
-structure cheaply: `(c 1 1)` doubles the environment reachable from
-its result for one 50-cost cons, and k nested applies of that shape,
-a few hundred cost units each, reach 2^k visited nodes for build
-cost linear in k. The sharing is built by evaluation, never spelled
-in the witness, so canonical serialization is no defense. An
-implementation must charge each node as the walk reaches it and stop
-at `cost_exceeded`, doing exactly the budget's worth of hashing.
-Hashing the whole tree before charging does unbounded work under a
-small budget, a validation denial of service, the same hazard class
-as the copy-on-slice note in section 5.
+An implementation must charge each `sha256tree` node as the walk
+reaches it and stop at `cost_exceeded`, doing exactly the budget's
+worth of hashing.
 
 ## 9. Weight mapping
 
