@@ -103,22 +103,14 @@ bit of `c[0]` equals the parity of that point's y coordinate.
 
 ### 2.4 Digest domains
 
-A tree hash never enters a script tree as a node. The leaf script
+A tree hash never enters a script tree as a node: the leaf script
 is the tree hash as data, and the tree's nodes are BIP341's tagged
-hashes over it: the tapleaf hash wraps the leaf script under
-`BITLISP_LEAF_VERSION`, and every branch and the tweak wrap tagged
-hashes again. The two kinds of digest a BitLisp validator computes
-are further disjoint by preimage, and no preimage is valid under
-both:
-
-- A tree hash. Its preimage begins with the byte `0x01` (an atom)
-  or `0x02` (a pair).
-- A tagged hash. Its preimage begins with the 64-byte prefix
-  `sha256(tag) || sha256(tag)`, whose first byte is the first byte
-  of `sha256(tag)`.
-
-Every tag a BitLisp validator hashes under, and the first byte of
-each tag digest:
+hashes over it. The two kinds of digest a BitLisp validator
+computes are also disjoint by preimage. A tree hash's preimage
+begins with the byte `0x01` (an atom) or `0x02` (a pair). A tagged
+hash's preimage begins with `sha256(tag)`, and no tag a BitLisp
+validator hashes under has a digest whose first byte is `0x01` or
+`0x02`:
 
 | tag | first byte |
 | --- | --- |
@@ -135,19 +127,7 @@ each tag digest:
 | `BitLisp/sig/raw` | `0x56` |
 | `BitLisp/sig/my_outpoint` | `0xda` |
 
-None is `0x01` or `0x02`, so no tree-hash preimage is a tagged-hash
-preimage and no tagged-hash preimage is a tree-hash preimage. A
-tag added to any companion document adds a row here.
-
-`BIP0340/challenge` is the challenge tag of BIP340's Verify, which
-`secp_verify` and the signature asserts compute. The three other
-digests the companion documents read, the txid and the outputs
-hash of VALIDATION.md's transaction view and the annex hash of
-section 3.4, are Bitcoin's own untagged constructions. None
-enters a script tree, no rule compares any of them against a
-digest of the two kinds above, and each reaches a rule only as a
-value compared against a condition operand or bound as data into
-a tagged signature digest.
+A tag added to any companion document adds a row here.
 
 ## 3. Witness structure
 
