@@ -43,6 +43,13 @@ must satisfy its entry's type, encoding, and range rules
 otherwise. Integer arguments use the minimal integer encoding of
 VM.md section 1 and are rejected if non-minimal (`bad_condition_arg`).
 
+Argument checks run in a fixed order: the argument count first,
+then each argument in order. Where the count depends on a `mode`
+argument, a count below the entry's fixed arguments (two for ASSURE
+and REQUIRE, three for ASSERT_ANNOUNCEMENT) rejects first, then the
+mode, then the mode-dependent exact count, then each remaining
+argument in order.
+
 A reserved condition is accepted without enforcing any semantics,
 under the shape rules of VALIDATION.md rule 6.
 
@@ -62,35 +69,56 @@ block without a vocabulary entry are invalid, not reserved:
 
 ## 2. Vocabulary v0
 
-| opcode | condition | cost | validation |
-| --- | --- | --- | --- |
-| `0x01` | `CREATE_OUTPUT` | `CREATE_OUTPUT_COST` | rule 1 |
-| `0x02` | `CREATE_OUTPUT_TAPROOT` | `CREATE_OUTPUT_COST + TAPROOT_TWEAK_COST` | rule 1, after its derivation |
-| `0x10` | `ASSERT_SIG_MY_TXID` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
-| `0x11` | `ASSERT_SIG_MY_SCRIPTPUBKEY` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
-| `0x12` | `ASSERT_SIG_MY_AMOUNT` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
-| `0x13` | `ASSERT_SIG_MY_SCRIPTPUBKEY_AMOUNT` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
-| `0x14` | `ASSERT_SIG_MY_TXID_AMOUNT` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
-| `0x15` | `ASSERT_SIG_MY_TXID_SCRIPTPUBKEY` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
-| `0x16` | `ASSERT_SIG_RAW` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
-| `0x17` | `ASSERT_SIG_MY_OUTPOINT` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
-| `0x20` | `ASSERT_LOCKTIME_HEIGHT` | `CONDITION_GENERIC_COST` | assert, stage 4 |
-| `0x21` | `ASSERT_LOCKTIME_TIME` | `CONDITION_GENERIC_COST` | assert, stage 4 |
-| `0x22` | `ASSERT_SEQUENCE_HEIGHT` | `CONDITION_GENERIC_COST` | assert, stage 4 |
-| `0x23` | `ASSERT_SEQUENCE_TIME` | `CONDITION_GENERIC_COST` | assert, stage 4 |
-| `0x30` | `ASSERT_MY_OUTPOINT` | `CONDITION_GENERIC_COST` | assert, stage 2 |
-| `0x31` | `ASSERT_MY_TXID` | `CONDITION_GENERIC_COST` | assert, stage 2 |
-| `0x32` | `ASSERT_MY_SCRIPTPUBKEY` | `CONDITION_GENERIC_COST` | assert, stage 2 |
-| `0x33` | `ASSERT_MY_AMOUNT` | `CONDITION_GENERIC_COST` | assert, stage 2 |
-| `0x38` | `ASSERT_MY_TAPTREE` | `CONDITION_GENERIC_COST` | assert, stage 2 |
-| `0x39` | `ASSERT_MY_ANNEX` | `CONDITION_GENERIC_COST` | assert, stage 2 |
-| `0x40` | `ANNOUNCE` | `CONDITION_MESSAGE_COST` | rule 3, announcements, stage 4 |
-| `0x41` | `ASSERT_ANNOUNCEMENT` | `CONDITION_MESSAGE_COST` | rule 3, announcements, stage 4 |
-| `0x42` | `ASSURE` | `CONDITION_MESSAGE_COST` | rule 3, the message ledger, stage 4 |
-| `0x43` | `REQUIRE` | `CONDITION_MESSAGE_COST` | rule 3, the message ledger, stage 4 |
-| `0x50` | `RESERVE_FEE` | `CONDITION_GENERIC_COST` | rule 7, stage 4 |
-| `0x60` | `SEAL` | `CONDITION_GENERIC_COST` | assert, stage 4 |
-| `0x61` | `SEAL_OUTPUTS` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| opcode | condition | arguments | cost | validation |
+| --- | --- | --- | --- | --- |
+| `0x01` | `CREATE_OUTPUT` | `scriptPubKey`, `amount` | `CREATE_OUTPUT_COST` | rule 1 |
+| `0x02` | `CREATE_OUTPUT_TAPROOT` | `internal_key`, `merkle_root`, `amount` | `CREATE_OUTPUT_COST + TAPROOT_TWEAK_COST` | rule 1, after its derivation |
+| `0x10` | `ASSERT_SIG_MY_TXID` | `pubkey`, `message`, `signature` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x11` | `ASSERT_SIG_MY_SCRIPTPUBKEY` | `pubkey`, `message`, `signature` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x12` | `ASSERT_SIG_MY_AMOUNT` | `pubkey`, `message`, `signature` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x13` | `ASSERT_SIG_MY_SCRIPTPUBKEY_AMOUNT` | `pubkey`, `message`, `signature` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x14` | `ASSERT_SIG_MY_TXID_AMOUNT` | `pubkey`, `message`, `signature` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x15` | `ASSERT_SIG_MY_TXID_SCRIPTPUBKEY` | `pubkey`, `message`, `signature` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x16` | `ASSERT_SIG_RAW` | `pubkey`, `message`, `signature` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x17` | `ASSERT_SIG_MY_OUTPOINT` | `pubkey`, `message`, `signature` | `CONDITION_SIG_ASSERT_COST` | assert, rule 8, stage 5 |
+| `0x20` | `ASSERT_LOCKTIME_HEIGHT` | `height` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x21` | `ASSERT_LOCKTIME_TIME` | `time` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x22` | `ASSERT_SEQUENCE_HEIGHT` | `blocks` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x23` | `ASSERT_SEQUENCE_TIME` | `units` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x30` | `ASSERT_MY_OUTPOINT` | `outpoint` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x31` | `ASSERT_MY_TXID` | `txid` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x32` | `ASSERT_MY_SCRIPTPUBKEY` | `scriptPubKey` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x33` | `ASSERT_MY_AMOUNT` | `amount` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x38` | `ASSERT_MY_TAPTREE` | `internal_key`, `merkle_root` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x39` | `ASSERT_MY_ANNEX` | `annex_hash` | `CONDITION_GENERIC_COST` | assert, stage 2 |
+| `0x40` | `ANNOUNCE` | `namespace`, `payload` | `CONDITION_MESSAGE_COST` | rule 3, announcements, stage 4 |
+| `0x41` | `ASSERT_ANNOUNCEMENT` | `mode`, `namespace`, `payload`, `announcer...` | `CONDITION_MESSAGE_COST` | rule 3, announcements, stage 4 |
+| `0x42` | `ASSURE` | `mode`, `message`, `requirer...` | `CONDITION_MESSAGE_COST` | rule 3, the message ledger, stage 4 |
+| `0x43` | `REQUIRE` | `mode`, `message`, `assurer...` | `CONDITION_MESSAGE_COST` | rule 3, the message ledger, stage 4 |
+| `0x50` | `RESERVE_FEE` | `reserve` | `CONDITION_GENERIC_COST` | rule 7, stage 4 |
+| `0x60` | `SEAL` | `txid` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+| `0x61` | `SEAL_OUTPUTS` | `outputs_hash` | `CONDITION_GENERIC_COST` | assert, stage 4 |
+
+A condition is the list `(opcode argument...)` with exactly the
+arguments its row names, in order. Each argument's domain follows
+from its name, and a violation is `bad_condition_arg`:
+
+| argument | domain |
+| --- | --- |
+| `amount`, `reserve` | minimally encoded integer, 0 to 2,100,000,000,000,000 (MAX_MONEY, in satoshis) |
+| `scriptPubKey` | atom of 0 to 10,000 bytes. As CREATE_OUTPUT's claim content the empty atom is rejected |
+| `txid`, `tapleaf`, `merkleRoot`, `annex_hash`, `outputs_hash` | atom of exactly 32 bytes |
+| `pubkey` | atom of exactly 32 bytes, an x-only public key |
+| `internal_key` | atom of exactly 32 bytes. CREATE_OUTPUT_TAPROOT's must also satisfy its point derivation, ASSERT_MY_TAPTREE's is not checked to lift to a curve point |
+| `merkle_root` | atom of exactly 32 bytes, or for CREATE_OUTPUT_TAPROOT of exactly 0 or exactly 32 bytes |
+| `outpoint` | atom of exactly 36 bytes: the consumed outpoint's 32 txid bytes followed by its 32-bit index in little-endian byte order, the wire serialization |
+| `signature` | atom of exactly 64 bytes |
+| `message`, `namespace`, `payload` | atom of 0 to 1024 bytes |
+| `height` | minimally encoded integer, 0 <= height < 500,000,000 |
+| `time` | minimally encoded integer, 500,000,000 <= time <= 4,294,967,295 |
+| `blocks`, `units` | minimally encoded integer, 0 to 65,535, `units` counting 512-second units |
+| `mode` | minimally encoded integer, 0 to 31 for ASSERT_ANNOUNCEMENT, a commitment value, and 0 to 1023 for ASSURE and REQUIRE |
+| `announcer...`, `requirer...`, `assurer...` | the specifier operands VALIDATION.md rule 3 states for a commitment value, in rule 3's order, each with the domain of its name: for `announcer...` the value is `mode`, for `requirer...` the requirer half of `mode`, for `assurer...` the assurer half |
 
 The cost column is the entry's cost line: a constant of COSTS.md
 section 10, charged once per occurrence under VALIDATION.md rule 5.
@@ -99,8 +127,6 @@ checked under and its stage. An assert is checked under the assert
 clause of VALIDATION.md (claims and asserts, rule 2).
 
 ### CREATE_OUTPUT (`0x01`)
-
-`(0x01 scriptPubKey amount)`
 
 **Semantics.** Claims one output slot of the containing transaction
 whose content is exactly (`scriptPubKey`, `amount`). Asserts nothing.
@@ -115,14 +141,7 @@ slot. Value conservation is enforced transaction-wide by Bitcoin's
 base rules, and an input's own value is unrelated to the amounts its
 conditions claim.
 
-**Arguments.** `scriptPubKey` is an atom of 1 to 10,000 bytes. The
-empty atom is rejected (`bad_condition_arg`). `amount` is a minimally
-encoded integer with 0 <= amount <= 2,100,000,000,000,000 (MAX_MONEY,
-in satoshis). Exactly two arguments, both atoms.
-
 ### CREATE_OUTPUT_TAPROOT (`0x02`)
-
-`(0x02 internal_key merkle_root amount)`
 
 **Semantics.** Claims one output slot of the containing transaction
 whose content is exactly (`spk`, `amount`). Asserts nothing. `spk` is
@@ -151,14 +170,6 @@ After derivation, the claim is indistinguishable from a
 `scriptPubKey` bytes equal `spk` carry equal content, and k such
 claims require k distinct output slots under VALIDATION.md rule 1,
 regardless of which opcode produced each claim.
-
-**Arguments.** `internal_key` is an atom of exactly 32 bytes and must
-satisfy the point derivation above (`bad_condition_arg`).
-`merkle_root` is an atom of exactly 0 or exactly 32 bytes
-(`bad_condition_arg`). The empty atom means the output commits to no
-script tree. `amount` is a minimally encoded integer with
-0 <= amount <= 2,100,000,000,000,000 (MAX_MONEY, in satoshis).
-Exactly three arguments, all atoms.
 
 ### Signature asserts (`0x10` to `0x17`)
 
@@ -218,15 +229,6 @@ scriptPubKey are knowable when a program is written, the creating
 txid and the outpoint exist only once the creating transaction is
 final.
 
-**Arguments, all eight entries.** `pubkey` is an atom of exactly
-32 bytes, an x-only public key. `message` is an atom of 0 to 1024
-bytes. `signature` is an atom of exactly 64 bytes. Any violation
-is `bad_condition_arg`. Exactly three arguments, in the order
-`pubkey`, `message`, `signature`, all atoms. Argument checks run
-in a fixed order, pinned by vectors: the argument count rejects
-first (`bad_condition_arity`), then each operand in the order
-above.
-
 Failure of verification is the error `unsatisfied_sig_assert`. A
 `pubkey` whose x coordinate lifts to no curve point fails
 verification with that error, as the `secp_verify` relation
@@ -270,8 +272,6 @@ which recombination preserves it.
 
 ### ASSERT_LOCKTIME_HEIGHT (`0x20`)
 
-`(0x20 height)`
-
 **Semantics.** Claims nothing. Asserts all of the following, with
 `unsatisfied_locktime_assert` on violation:
 
@@ -279,13 +279,7 @@ which recombination preserves it.
 - the transaction's `locktime` is height-typed,
 - `locktime` >= `height`.
 
-**Arguments.** `height` is a minimally encoded integer with
-0 <= height < 500,000,000 (`bad_condition_arg`). Exactly one
-argument, an atom.
-
 ### ASSERT_LOCKTIME_TIME (`0x21`)
-
-`(0x21 time)`
 
 **Semantics.** Claims nothing. Asserts all of the following, with
 `unsatisfied_locktime_assert` on violation:
@@ -294,13 +288,7 @@ argument, an atom.
 - the transaction's `locktime` is time-typed,
 - `locktime` >= `time`.
 
-**Arguments.** `time` is a minimally encoded integer with
-500,000,000 <= time <= 4,294,967,295 (`bad_condition_arg`).
-Exactly one argument, an atom.
-
 ### ASSERT_SEQUENCE_HEIGHT (`0x22`)
-
-`(0x22 blocks)`
 
 **Semantics.** Claims nothing. Asserts all of the following, with
 `unsatisfied_sequence_assert` on violation:
@@ -311,13 +299,7 @@ Exactly one argument, an atom.
 - that sequence's type flag is clear (the value counts blocks),
 - that sequence's value is at least `blocks`.
 
-**Arguments.** `blocks` is a minimally encoded integer with
-0 <= blocks <= 65,535 (`bad_condition_arg`). Exactly one
-argument, an atom.
-
 ### ASSERT_SEQUENCE_TIME (`0x23`)
-
-`(0x23 units)`
 
 **Semantics.** Claims nothing. Asserts all of the following, with
 `unsatisfied_sequence_assert` on violation:
@@ -328,10 +310,6 @@ argument, an atom.
 - that sequence's type flag is set (the value counts 512-second
   units),
 - that sequence's value is at least `units`.
-
-**Arguments.** `units` is a minimally encoded integer with
-0 <= units <= 65,535, counting 512-second units
-(`bad_condition_arg`). Exactly one argument, an atom.
 
 ### Self asserts (`0x30` to `0x33`, `0x38`, `0x39`)
 
@@ -367,20 +345,11 @@ execution identity is the error `unsatisfied_taptree_assert`.
 
 ### ASSERT_MY_OUTPOINT (`0x30`)
 
-`(0x30 outpoint)`
-
 **Semantics.** Claims nothing. Asserts that the outpoint the
 spending input consumes equals `outpoint` byte-exact
 (`unsatisfied_outpoint_assert`).
 
-**Arguments.** `outpoint` is an atom of exactly 36 bytes: the
-consumed outpoint's 32 txid bytes followed by its 32-bit index in
-little-endian byte order, the wire serialization
-(`bad_condition_arg`). Exactly one argument, an atom.
-
 ### ASSERT_MY_TXID (`0x31`)
-
-`(0x31 txid)`
 
 **Semantics.** Claims nothing. Asserts that the spending input's
 creating txid, the txid half of the outpoint it consumes, equals
@@ -388,38 +357,19 @@ creating txid, the txid half of the outpoint it consumes, equals
 strictly less than ASSERT_MY_OUTPOINT: the output index is left
 unconstrained.
 
-**Arguments.** `txid` is an atom of exactly 32 bytes
-(`bad_condition_arg`). Exactly one argument, an atom.
-
 ### ASSERT_MY_SCRIPTPUBKEY (`0x32`)
-
-`(0x32 scriptPubKey)`
 
 **Semantics.** Claims nothing. Asserts that the spent output's
 scriptPubKey equals `scriptPubKey` byte-exact
 (`unsatisfied_scriptpubkey_assert`).
 
-**Arguments.** `scriptPubKey` is an atom of 0 to 10,000 bytes
-(`bad_condition_arg`). A prevout may carry any script base
-consensus accepts, including the empty script, so the empty atom
-is a valid operand here even though CREATE_OUTPUT rejects it as
-claim content. Exactly one argument, an atom.
-
 ### ASSERT_MY_AMOUNT (`0x33`)
-
-`(0x33 amount)`
 
 **Semantics.** Claims nothing. Asserts that the spent output's
 amount equals `amount` numerically
 (`unsatisfied_amount_assert`).
 
-**Arguments.** `amount` is a minimally encoded integer with
-0 <= amount <= 2,100,000,000,000,000 (MAX_MONEY, in satoshis)
-(`bad_condition_arg`). Exactly one argument, an atom.
-
 ### ASSERT_MY_TAPTREE (`0x38`)
-
-`(0x38 internal_key merkle_root)`
 
 **Semantics.** Claims nothing. Asserts that the spending input's
 `internalKey` equals `internal_key` byte-exact and its
@@ -440,19 +390,7 @@ pairs derive one output key. The transaction view does not
 require that shape, so on a view input whose scriptPubKey and
 identity disagree only this assert reads the identity.
 
-**Arguments.** `internal_key` is an atom of exactly 32 bytes
-(`bad_condition_arg`). It is not checked to lift to a curve
-point: the `internalKey` it is compared against always does, so
-an operand that does not lift never matches and fails as
-unsatisfied. `merkle_root` is an atom of exactly 32 bytes
-(`bad_condition_arg`). Never empty: a BitLisp spend always
-executes a leaf of some tree, so there is no no-tree case to
-encode, unlike CREATE_OUTPUT_TAPROOT's `merkle_root` operand.
-Exactly two arguments, both atoms.
-
 ### ASSERT_MY_ANNEX (`0x39`)
-
-`(0x39 annex_hash)`
 
 **Semantics.** Claims nothing. Asserts that the spending input's
 witness carries an annex whose hash equals `annex_hash`
@@ -470,9 +408,6 @@ ASSERT_MY_ANNEX is invalid (`unasserted_annex`, SPEC.md section
 spending input to the annex bytes it chose, so no third party can
 attach, remove, or alter an annex without invalidating the spend.
 
-**Arguments.** `annex_hash` is an atom of exactly 32 bytes
-(`bad_condition_arg`). Exactly one argument.
-
 ### Message family (`0x40` to `0x43`)
 
 The four conditions of this family coordinate the inputs of a
@@ -487,45 +422,7 @@ whose conditions' removal from a valid transaction can invalidate
 it: a lone half of a pair, or the only announcement an assert
 reads.
 
-Specifier operands, consumed in the order VALIDATION.md rule 3
-states for the commitment value, the low bits' table operands
-then the appended execution-identity operands:
-
-- `txid` is an atom of exactly 32 bytes (`bad_condition_arg`).
-- `scriptPubKey` is an atom of 0 to 10,000 bytes
-  (`bad_condition_arg`). A prevout may carry any script base
-  consensus accepts, including the empty script, so the empty
-  atom is a valid specifier operand here even though
-  CREATE_OUTPUT rejects it as claim content. A prevout whose
-  script exceeds the bound is addressable by its other fields.
-- `amount` is a minimally encoded integer with
-  0 <= amount <= 2,100,000,000,000,000 (MAX_MONEY, in satoshis)
-  (`bad_condition_arg`).
-- `outpoint` is an atom of exactly 36 bytes: the consumed
-  outpoint's 32 txid bytes followed by its 32-bit index in
-  little-endian byte order, the wire serialization
-  (`bad_condition_arg`).
-- `tapleaf` is an atom of exactly 32 bytes, a leaf hash
-  (`bad_condition_arg`).
-- `merkleRoot` is an atom of exactly 32 bytes, a script-tree
-  merkle root (`bad_condition_arg`). Never empty: a BitLisp
-  counterpart always executes a leaf of some tree, so there is no
-  no-tree case to encode, the domain ASSERT_MY_TAPTREE's
-  `merkle_root` operand shares and CREATE_OUTPUT_TAPROOT's does
-  not.
-
-`message`, `namespace`, and `payload` are atoms of 0 to 1024 bytes
-(`bad_condition_arg`).
-
-Argument checks run in a fixed order, pinned by vectors: an
-argument count below the entry's minimum (two for the addressed
-pair, three for the assert) rejects first, then the mode, then the
-mode-dependent exact count, then each operand in the order the
-entry states.
-
 ### ANNOUNCE (`0x40`)
-
-`(0x40 namespace payload)`
 
 **Semantics.** Claims nothing, asserts nothing, and contributes no
 message record. Creates the announcement (announcing input,
@@ -534,12 +431,7 @@ VALIDATION.md rule 3. The announcing input is carried with its
 full prevout data, so an assert at any commitment value can match
 it. An announcement no assert reads constrains nothing.
 
-**Arguments.** `namespace` and `payload` are atoms of 0 to 1024
-bytes (`bad_condition_arg`). Exactly two arguments, both atoms.
-
 ### ASSERT_ANNOUNCEMENT (`0x41`)
-
-`(0x41 mode namespace payload announcer...)`
 
 **Semantics.** Claims nothing. Asserts that some input of the
 transaction carries an ANNOUNCE condition whose `namespace` and
@@ -549,16 +441,7 @@ from `announcer...`. Any number of asserts, from one input or
 many, may read the same announcement. Violation is
 `unsatisfied_announcement_assert`.
 
-**Arguments.** `mode` is a minimally encoded integer with
-0 <= mode <= 31, a commitment value (`bad_condition_arg`).
-`namespace` and `payload` are atoms of 0 to 1024 bytes. Then the
-specifier operands VALIDATION.md rule 3 states for `mode`, in
-rule 3's order. Exactly 3 + n arguments, where n is the mode's
-operand count (`bad_condition_arity`).
-
 ### ASSURE (`0x42`)
-
-`(0x42 mode message requirer...)`
 
 **Semantics.** Contributes weight +1 to the message record (self
 specifier at the assurer half of `mode`, argument specifier at
@@ -570,17 +453,7 @@ ASSURE without its REQUIRE invalidates the transaction
 (`unbalanced_message`): this condition demands as much as it
 offers.
 
-**Arguments.** `mode` is a minimally encoded integer with
-0 <= mode <= 1023 (`bad_condition_arg`). Its high five bits are
-the assurer half and its low five bits the requirer half, both
-commitment values. `message` is an atom of 0 to 1024 bytes. Then
-the specifier operands VALIDATION.md rule 3 states for the
-requirer half, in rule 3's order. Exactly 2 + n arguments, where
-n is the requirer half's operand count (`bad_condition_arity`).
-
 ### REQUIRE (`0x43`)
-
-`(0x43 mode message assurer...)`
 
 **Semantics.** Contributes weight -1 to the message record
 (argument specifier at the assurer half of `mode`, self specifier
@@ -591,24 +464,12 @@ data and execution identity, never from operands. The ledger must balance exactl
 REQUIRE without its ASSURE invalidates the transaction
 (`unbalanced_message`).
 
-**Arguments.** As for ASSURE with the halves' roles
-exchanged: `mode` 0 to 1023, `message` an atom of 0 to 1024
-bytes, then the specifier operands for the assurer half, in rule
-3's order. Exactly 2 + n arguments, where n is the assurer half's
-operand count (`bad_condition_arity`).
-
 ### RESERVE_FEE (`0x50`)
-
-`(0x50 reserve)`
 
 **Semantics.** Claims nothing, asserts nothing. Produces a fee
 reserve of `reserve` satoshis. The transaction's fee must be at
 least the sum of every fee reserve of every BitLisp input
 (VALIDATION.md rule 7, `insufficient_fee`).
-
-**Arguments.** `reserve` is a minimally encoded integer with
-0 <= reserve <= 2,100,000,000,000,000 (MAX_MONEY, in satoshis)
-(`bad_condition_arg`). Exactly one argument, an atom.
 
 ### Seals (`0x60` and `0x61`)
 
@@ -662,11 +523,9 @@ the fee, while SEAL forbids every alteration including that one.
 
 ### SEAL (`0x60`)
 
-`(0x60 txid)`
-
 **Semantics.** Claims nothing. Asserts that the spending
-transaction's own txid equals `txid` byte-exact
-(`unsatisfied_seal_assert`). The operand names the containing
+transaction's own txid, in the byte order outpoints carry, equals
+`txid` byte-exact (`unsatisfied_seal_assert`). The operand names the containing
 transaction, where ASSERT_MY_TXID names the past one that created
 the spent output. A satisfied SEAL fixes every non-witness byte
 of the transaction: the version, every input's outpoint,
@@ -674,13 +533,7 @@ scriptSig, and sequence, every output slot's content and order,
 and the locktime. SEAL asserts strictly more than SEAL_OUTPUTS:
 the txid commits to the outputs hash's preimage.
 
-**Arguments.** `txid` is an atom of exactly 32 bytes, the txid in
-the byte order outpoints carry (`bad_condition_arg`). Exactly one
-argument, an atom.
-
 ### SEAL_OUTPUTS (`0x61`)
-
-`(0x61 outputs_hash)`
 
 **Semantics.** Claims nothing. Asserts that the spending
 transaction's outputs hash equals `outputs_hash` byte-exact
@@ -688,6 +541,3 @@ transaction's outputs hash equals `outputs_hash` byte-exact
 output slot's content and order and nothing else: the version,
 the locktime, and the input list, including which inputs exist,
 stay unconstrained.
-
-**Arguments.** `outputs_hash` is an atom of exactly 32 bytes
-(`bad_condition_arg`). Exactly one argument, an atom.
