@@ -1322,8 +1322,7 @@ Section 4 registers the rules that have no external reference at all.
       arrives in the solution, witness data nothing protects, so
       a seal no signature commits to seals nothing: the
       interceptor substitutes the matching operand as they
-      rebuild. The family preamble's guidance paragraph states
-      it, the delegated-program idiom is the prescribed
+      rebuild. The delegated-program idiom is the prescribed
       composition, one binding signature anywhere in the
       transaction suffices, and a fully keyless transaction has
       no immutability for anything to provide, a fact about
@@ -1666,10 +1665,8 @@ for an oracle, per ground rule 4:
 
 Decision 12's register obligation is closed as of decision 23: the
 recombination-stability classification now covers every landed
-binding surface, the rule 3 specifier table for messages and
-announcements, the self assert family preamble, and the signature
-assert family preamble, each stating the same two classes over the
-same prevout fields. Decision 24 adds a third timing class outside
+binding surface, in decisions 16, 20, and 23 of this record, each
+stating the same two classes over the same prevout fields. Decision 24 adds a third timing class outside
 the prevout fields: seal operands are spend-time facts, in
 existence only once the spending transaction is assembled, never
 knowable at authoring and always solution-supplied. Its adversarial surface, recombination of
