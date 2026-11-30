@@ -39,7 +39,7 @@ BUDGETS = (
     ("the compiler alone", ("python/bitlisp_tools/compiler.py",), 800, 1300),
     ("puzzles", ("puzzles/*",), 700, 700),
     ("tests", ("python/tests/*.py",), 6500, 10400),
-    ("harnesses", ("tools/*.py", "ci/lint/*.py"), 1500, 3050),
+    ("harnesses", ("tools/*.py", "ci/lint/*.py"), 1500, 2950),
     ("documents", ("*.md", ":!spec/*"), 5000, 6750),
 )
 EVERYTHING_ELSE = ("everything else", 400, 400)
