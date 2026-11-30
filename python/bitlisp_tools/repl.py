@@ -113,7 +113,8 @@ def _survives(method, verdict="invalid"):
 
     The taxonomy matches the one-shot commands: a consensus verdict
     prints as invalid with its pinned code, unusable input prints
-    as error.
+    as error. A command refuses its own arguments the same way, by
+    raising ValueError with the line to print.
     """
 
     @functools.wraps(method)
@@ -214,7 +215,7 @@ class BitLispShell(cmd.Cmd):
                         symbol.offset,
                     )
             program, table = compile_expression(nodes[0], self.defs, self.include_paths)
-            self._register_symbols(table)
+            self.symbols.update(table["functions"])
             nodes = [program, *nodes[1:]]
         return nodes
 
@@ -227,10 +228,6 @@ class BitLispShell(cmd.Cmd):
     def _one_program(self, arg, what):
         (program,) = self._forms(arg, what, "one program", 1, 1, "the argument")
         return program
-
-    def _register_symbols(self, table):
-        for key, entry in table["functions"].items():
-            self.symbols[key] = entry
 
     def _debug_text(self, node):
         """A node as the debugger shows it, a compiled function body
@@ -257,14 +254,12 @@ class BitLispShell(cmd.Cmd):
         """spend <program> [<solution>]: the full spend pipeline
         against the loaded transaction context, as a witness when a
         control block is set."""
-        if self.context is None:
-            print("error: no transaction context loaded, use tx <path>")
-            return
+        context = self._loaded_context()
         program, solution = self._programs(arg, "spend")
         lines = report_spend(
             program,
             solution,
-            self.context,
+            context,
             self.input_index,
             self.max_cost,
             self.control_block,
@@ -303,6 +298,11 @@ class BitLispShell(cmd.Cmd):
             f"input {self.input_index} selected"
         )
 
+    def _loaded_context(self):
+        if self.context is None:
+            raise ValueError("no transaction context loaded, use tx <path>")
+        return self.context
+
     def _load_context(self, path):
         with open(path) as handle:
             self.context = load_context(json.load(handle))
@@ -320,13 +320,10 @@ class BitLispShell(cmd.Cmd):
     def do_input(self, arg):
         """input <n>: select the transaction input being spent,
         clearing the control block and the annex."""
-        if self.context is None:
-            print("error: no transaction context loaded, use tx <path>")
-            return
+        inputs = self._loaded_context().inputs
         index = int(arg.strip())
-        if not 0 <= index < len(self.context.inputs):
-            print(f"error: input {index} out of range")
-            return
+        if not 0 <= index < len(inputs):
+            raise ValueError(f"input {index} out of range")
         self._select_input(index)
 
     @_survives
@@ -352,8 +349,7 @@ class BitLispShell(cmd.Cmd):
         if text:
             budget = int(text)
             if budget < 0:
-                print("error: the budget cannot be negative")
-                return
+                raise ValueError("the budget cannot be negative")
             self.max_cost = budget
         print(f"maxcost: {self.max_cost}")
 
@@ -378,7 +374,7 @@ class BitLispShell(cmd.Cmd):
                     tree, self.include_paths, self.loaded_includes
                 ):
                     try:
-                        self.defs.add(declaration, set(self.names))
+                        defs.add(declaration, set(self.names))
                     except CompileError as exc:
                         raise CompileError(f'in include "{origin}": {exc}') from None
             except CompileError:
@@ -399,22 +395,17 @@ class BitLispShell(cmd.Cmd):
         # deliberately treats as part of a bare token.
         parts = _NAME_SPLIT.split(arg.strip(" \t\r\n"), maxsplit=1)
         if len(parts) != 2:
-            print("error: def takes a name and one expression")
-            return
+            raise ValueError("def takes a name and one expression")
         name, body = parts
         if not definable(name):
-            print(f"error: {name!r} is not definable")
-            return
+            raise ValueError(f"{name!r} is not definable")
         if name in RESERVED_WORDS or name in CONDITION_CONSTANTS:
-            print(f"error: {name!r} is reserved by the language")
-            return
+            raise ValueError(f"{name!r} is reserved by the language")
         if name in self.defs:
-            print(f"error: {name!r} is already defined")
-            return
+            raise ValueError(f"{name!r} is already defined")
         nodes = assemble_many(body, self.names)
         if len(nodes) != 1:
-            print("error: def takes a name and one expression")
-            return
+            raise ValueError("def takes a name and one expression")
         self.names[name] = nodes[0]
 
     @_survives
@@ -431,7 +422,7 @@ class BitLispShell(cmd.Cmd):
             if name in space:
                 del space[name]
                 return
-        print(f"error: {name!r} is not defined")
+        raise ValueError(f"{name!r} is not defined")
 
     @_survives
     def do_defs(self, arg):
@@ -455,7 +446,7 @@ class BitLispShell(cmd.Cmd):
         program, table = compile_expression(
             parse_source(arg), self.defs, self.include_paths
         )
-        self._register_symbols(table)
+        self.symbols.update(table["functions"])
         print(disassemble(program))
 
     @_survives
@@ -485,8 +476,7 @@ class BitLispShell(cmd.Cmd):
         the inner program and its fixed values."""
         program, values = uncurry(self._one_program(arg, "uncurry"))
         if values is None:
-            print("error: not a curried program")
-            return
+            raise ValueError("not a curried program")
         print(f"program: {disassemble(program)}")
         for value in values:
             print(f"value: {disassemble(value)}")
@@ -503,8 +493,7 @@ class BitLispShell(cmd.Cmd):
     def do_debug(self, arg):
         """debug <program> [<solution>]: open a stepping session."""
         if self.session is not None:
-            print("error: a debug session is open, use abort or cont")
-            return
+            raise ValueError("a debug session is open, use abort or cont")
         program, solution = self._programs(arg, "debug")
         self.session = DebugMachine(program, solution, self.max_cost)
         self._show_machine(self.session)
