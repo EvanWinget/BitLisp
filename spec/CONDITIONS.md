@@ -164,13 +164,6 @@ derived as follows:
 - `spk` is the 34 bytes `0x51 0x20` followed by the x coordinate of
   `Q` as 32 big-endian bytes.
 
-After derivation, the claim is indistinguishable from a
-`CREATE_OUTPUT` claim of the same content. In particular, a
-`CREATE_OUTPUT_TAPROOT` claim and a `CREATE_OUTPUT` claim whose
-`scriptPubKey` bytes equal `spk` carry equal content, and k such
-claims require k distinct output slots under VALIDATION.md rule 1,
-regardless of which opcode produced each claim.
-
 ### Signature asserts (`0x10` to `0x17`)
 
 The eight conditions of this family assert that a BIP340 Schnorr
@@ -221,13 +214,6 @@ data in the transaction view:
 
 ASSERT_SIG_RAW's binding data is empty: its digest commits to the
 message alone, under its own tag.
-
-The binding fields commit to the same prevout data as the
-participant specifiers of VALIDATION.md rule 3 and carry the
-recombination-stability classes stated there: amount and
-scriptPubKey are knowable when a program is written, the creating
-txid and the outpoint exist only once the creating transaction is
-final.
 
 Failure of verification is the error `unsatisfied_sig_assert`. A
 `pubkey` whose x coordinate lifts to no curve point fails
@@ -288,20 +274,6 @@ Every assert is an equality against that input's own data in the
 transaction view. Nothing in this family reads another input, an
 output slot, or a transaction-level field.
 
-This family is stage 2 work: each assert reads only the spent
-output's own data and the spend's own execution identity, both of
-which travel with the spend, so recombining spends into a
-different transaction never changes an outcome, and the
-composition guarantee stated in VALIDATION.md's claims and
-asserts preamble holds for this family with no discipline
-required. The operands carry the
-recombination-stability classes VALIDATION.md rule 3 states for
-its specifier fields, with the internal key in the content class
-beside the merkle root: amount, scriptPubKey, the merkle root, and
-the internal key are knowable when a program is written, the
-creating txid and the outpoint exist only once the creating
-transaction is final.
-
 Failure of an assert reading the outpoint is the error
 `unsatisfied_outpoint_assert`. Failure of an assert reading the
 spent scriptPubKey is the error `unsatisfied_scriptpubkey_assert`.
@@ -345,34 +317,14 @@ execution identity of the transaction view
 consensus has already lifted the key, tweaked it with the root,
 and checked the result against the spent scriptPubKey.
 
-A satisfied assert proves the spent output is the taproot output
-of `internal_key` tweaked with `merkle_root`. On an input whose
-spent scriptPubKey is the taproot output of its `internalKey`
-tweaked with its `merkleRoot`, the shape of every input base
-consensus admits, this assert over an operand pair and an
-ASSERT_MY_SCRIPTPUBKEY carrying the scriptPubKey that pair
-derives are satisfied together, except where two distinct operand
-pairs derive one output key. The transaction view does not
-require that shape, so on a view input whose scriptPubKey and
-identity disagree only this assert reads the identity.
-
 ### ASSERT_MY_ANNEX (`0x39`)
 
 **Semantics.** Claims nothing. Asserts that the spending input's
-witness carries an annex whose hash equals `annex_hash`
-byte-exact, read from the transaction view's `annexHash` field
-(`unsatisfied_annex_assert`). The hash is
-`sha256(compact_size(len(annex)) || annex)` over the annex
-element's bytes including its leading `0x50` byte, the `sha_annex`
-value of BIP341. An input without an annex carries no `annexHash`
-and fails the assert.
-
-The annex is admitted only under this assert: an input whose
-witness carries an annex and whose condition list holds no
-ASSERT_MY_ANNEX is invalid (`unasserted_annex`, SPEC.md section
-3.4). No rule reads the annex's content. The assert commits the
-spending input to the annex bytes it chose, so no third party can
-attach, remove, or alter an annex without invalidating the spend.
+`annexHash` in the transaction view equals `annex_hash` byte-exact
+(`unsatisfied_annex_assert`). An input without an annex carries no
+`annexHash` and fails the assert. SPEC.md section 3.4 defines the
+hash and admits an annex only under this assert
+(`unasserted_annex`).
 
 ### Message family (`0x40` to `0x43`)
 
@@ -409,26 +361,15 @@ many, may read the same announcement. Violation is
 
 ### ASSURE (`0x42`)
 
-**Semantics.** Contributes weight +1 to the message record (self
-specifier at the assurer half of `mode`, argument specifier at
-the requirer half, `message`) in the ledger of VALIDATION.md rule
-3. Claims nothing and asserts nothing. The assurer half always
-describes the emitting input, filled from its own prevout data
-and execution identity, never from operands. The ledger must balance exactly, so an
-ASSURE without its REQUIRE invalidates the transaction
-(`unbalanced_message`): this condition demands as much as it
-offers.
+**Semantics.** Contributes weight +1 to its record in the message
+ledger of VALIDATION.md rule 3 (`unbalanced_message`). Claims
+nothing and asserts nothing.
 
 ### REQUIRE (`0x43`)
 
-**Semantics.** Contributes weight -1 to the message record
-(argument specifier at the assurer half of `mode`, self specifier
-at the requirer half, `message`) in the ledger of VALIDATION.md
-rule 3. Claims nothing and asserts nothing. The requirer half
-always describes the emitting input, filled from its own prevout
-data and execution identity, never from operands. The ledger must balance exactly, so a
-REQUIRE without its ASSURE invalidates the transaction
-(`unbalanced_message`).
+**Semantics.** Contributes weight -1 to its record in the message
+ledger of VALIDATION.md rule 3 (`unbalanced_message`). Claims
+nothing and asserts nothing.
 
 ### RESERVE_FEE (`0x50`)
 
@@ -455,23 +396,6 @@ every original condition still holding. A satisfied seal makes
 any such rebuild fail: altering the transaction changes the
 quantity the seal reads.
 
-A transaction carrying any condition of this family is excluded
-from the composition guarantee of VALIDATION.md by that
-guarantee's own hypothesis: sealing is a declared demand for
-unbatchability, and concatenation changes every txid and every
-outputs hash.
-
-Both conditions are asserts under VALIDATION.md rule 4: identical
-occurrences hold or fail together wherever they appear, since the
-facts read are transaction-wide. Occurrences with differing
-operands are checked independently, and two SEAL conditions with
-differing operands can never both hold. Failure of either assert
-is the error `unsatisfied_seal_assert`.
-
-This family is stage 4 work: both quantities are derived from the
-assembled transaction, so recombining spends into a different
-transaction changes them by construction.
-
 **Guidance for program authors (not consensus).** A seal operand
 arrives in the solution, and the solution is witness data no rule
 protects from rewriting. A seal whose operand no signature
@@ -491,19 +415,12 @@ the fee, while SEAL forbids every alteration including that one.
 
 **Semantics.** Claims nothing. Asserts that the spending
 transaction's own txid, in the byte order outpoints carry, equals
-`txid` byte-exact (`unsatisfied_seal_assert`). The operand names the containing
-transaction, where ASSERT_MY_TXID names the past one that created
-the spent output. A satisfied SEAL fixes every non-witness byte
-of the transaction: the version, every input's outpoint,
-scriptSig, and sequence, every output slot's content and order,
-and the locktime. SEAL asserts strictly more than SEAL_OUTPUTS:
-the txid commits to the outputs hash's preimage.
+`txid` byte-exact (`unsatisfied_seal_assert`). The operand names
+the containing transaction, where ASSERT_MY_TXID names the past one
+that created the spent output.
 
 ### SEAL_OUTPUTS (`0x61`)
 
 **Semantics.** Claims nothing. Asserts that the spending
 transaction's outputs hash equals `outputs_hash` byte-exact
-(`unsatisfied_seal_assert`). A satisfied SEAL_OUTPUTS fixes every
-output slot's content and order and nothing else: the version,
-the locktime, and the input list, including which inputs exist,
-stay unconstrained.
+(`unsatisfied_seal_assert`).
