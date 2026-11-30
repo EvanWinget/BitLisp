@@ -71,14 +71,6 @@ exact inverses on the accepted domain.
 The length forms cap an atom at 2^34 - 1 bytes, so a longer atom has
 no wire encoding. The serializer reports `bad_encoding` for such an
 atom, the one case where that error arises outside deserialization.
-Input atoms are never oversized, deserialization bounds them by
-construction. Evaluation can only build an oversized atom as a
-freshly allocated operator result, and every freshly built result
-atom charges `MALLOC_COST_PER_BYTE = 10` per byte, so reaching this
-rejection requires a budget of at least 10 * 2^34, about 1.7 * 10^11
-cost units. The Phase 4 weight mapping is expected to grant budgets
-far below that threshold, making the rejection unreachable in
-consensus (a Phase 4 question, recorded in the VM record's D7 entry).
 
 ## 3. Evaluation
 
@@ -140,10 +132,7 @@ For a program `(op . args)`, in this exact sequence:
      check rides on the applied program's first charge, so pre-charge
      failures inside the applied program (a path walk into an atom,
      an improper argument list) are reported even when the accrued
-     cost already exceeds the budget. Such a charge always exists,
-     because every program charges before it completes (a path
-     lookup, a quote, or a dispatch cost), so no program can succeed
-     with an accrued cost above the budget. Apply then evaluates the first
+     cost already exceeds the budget. Apply then evaluates the first
      result as a program with the second result as its environment,
      and that evaluation's result or error is the apply's.
    - A table operator checks arity, validates arguments, and charges
@@ -157,17 +146,12 @@ at every charge. The budget is inclusive: a program whose total cost
 equals `max_cost` exactly succeeds. Exceeding it raises
 `cost_exceeded`.
 
-`max_cost` is a nonnegative integer. In the consensus interface it is
-an unsigned 64-bit quantity, derived from transaction weight in the
-Phase 4 mapping. The Python reference accepts any nonnegative Python
-integer and does not enforce the 64-bit bound, the hardened
-implementation will. A budget of zero is a real budget: every program
-charges at least once before completing, so no program succeeds under
-a zero budget. A program whose uncharged checks fail first (a path
-walk into an atom, an improper argument list, an unknown operator)
-reports that error, every other program reports `cost_exceeded`. Both
-CLVM oracles instead treat a zero `max_cost` as unlimited (divergence
-D7).
+`max_cost` is a nonnegative integer, in the consensus interface an
+unsigned 64-bit quantity. A budget of zero is a real budget
+(divergence D7): no program succeeds under it. A program whose
+uncharged checks fail first (a path walk into an atom, an improper
+argument list, an unknown operator) reports that error, every other
+program reports `cost_exceeded`.
 
 **The charge-before-completion invariant.** Every program charges at
 least once before it completes: a path lookup charges after its walk,
@@ -175,12 +159,7 @@ a quote charges 20, and every other application either fails or
 charges the dispatch cost 1 before its operator runs. Apply's
 deferred budget check (section 3.2) and the zero-budget rule above
 both rest on this invariant, and every future operator and special
-form must preserve it. As a backstop, `run` checks the accrued cost
-against the budget once more when evaluation completes. The backstop
-cannot fire while the invariant holds, so no vector can pin it. If a
-future change broke the invariant, the backstop would turn an
-over-budget success, a soundness failure, into `cost_exceeded`,
-failing closed.
+form must preserve it.
 
 ## 4. Operator table
 
