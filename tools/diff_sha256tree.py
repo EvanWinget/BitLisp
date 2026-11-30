@@ -38,7 +38,6 @@ run and prints the case with the seed, so a failure reproduces with:
 """
 
 import argparse
-import io
 import random
 import sys
 from pathlib import Path
@@ -47,13 +46,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
 import chia_rs  # noqa: E402
-from bitlisp import BitLispError, run_serialized, serialize  # noqa: E402
-from clvm import SExp  # noqa: E402
-from clvm import run_program as clvm_run_program  # noqa: E402
-from clvm.operators import OPERATOR_LOOKUP  # noqa: E402
-from clvm.serialize import sexp_from_stream, sexp_to_stream  # noqa: E402
+import outcomes  # noqa: E402
+from bitlisp import serialize  # noqa: E402
+from outcomes import MAX_COST, run_bitlisp, run_py  # noqa: E402
 
-MAX_COST = 11_000_000_000
 OP = b"\x3f"
 NIL = b""
 Q = b"\x01"
@@ -96,52 +92,15 @@ def in_language_program(tree):
     )
 
 
-def run_bitlisp(program, env, max_cost):
-    try:
-        cost, result = run_serialized(program, env, max_cost)
-        return ("ok", cost, result.hex())
-    except BitLispError as exc:
-        return ("err", exc.code)
-
-
 def run_rs(program, env, max_cost, flags):
-    try:
-        cost, node = chia_rs.run_chia_program(program, env, max_cost, flags)
-    except Exception as exc:  # chia_rs raises ValueError
-        message = str(exc)
-        if "cost exceeded" in message:
-            return ("err", "cost_exceeded")
-        if "takes exactly" in message:
-            return ("err", "wrong_arg_count")
-        return ("err", message)
-    out = bytearray()
-    stack = [node]
-    while stack:
-        n = stack.pop()
-        if n.atom is not None:
-            buf = io.BytesIO()
-            sexp_to_stream(SExp.to(n.atom), buf)
-            out += buf.getvalue()
-        else:
-            out.append(0xFF)
-            left, right = n.pair
-            stack.append(right)
-            stack.append(left)
-    return ("ok", cost, bytes(out).hex())
-
-
-def run_py(program, env, max_cost):
-    try:
-        prog = sexp_from_stream(io.BytesIO(program), SExp.to)
-        env_node = sexp_from_stream(io.BytesIO(env), SExp.to)
-        cost, result = clvm_run_program(
-            prog, env_node, OPERATOR_LOOKUP, max_cost=max_cost
-        )
-    except Exception as exc:
-        return ("err", str(exc))
-    buf = io.BytesIO()
-    sexp_to_stream(result, buf)
-    return ("ok", cost, buf.getvalue().hex())
+    """chia_rs under the given flags, the two errors the generated
+    programs can reach mapped to their bitlisp codes."""
+    outcome = outcomes.run_rs(program, env, max_cost, flags)
+    if outcome[0] == "err" and "cost exceeded" in outcome[1]:
+        return ("err", "cost_exceeded")
+    if outcome[0] == "err" and "takes exactly" in outcome[1]:
+        return ("err", "wrong_arg_count")
+    return outcome
 
 
 class TreeGenerator:

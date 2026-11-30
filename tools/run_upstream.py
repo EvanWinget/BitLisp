@@ -54,16 +54,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-import chia_rs  # noqa: E402
-from bitlisp import (  # noqa: E402
-    NIL,
-    BitLispError,
-    int_to_atom,
-    run_serialized,
-    serialize,
-)
-
-MAX_COST = 11_000_000_000
+import outcomes  # noqa: E402
+from bitlisp import NIL, int_to_atom, serialize  # noqa: E402
+from outcomes import MAX_COST  # noqa: E402
 
 # The CLVM assembler's keyword table over the corpus's operator set.
 # point_add, pubkey_for_exp, and softfork parse to their CLVM opcodes,
@@ -339,40 +332,20 @@ class Case:
         check_trailing(lines[index + 1 :])
 
 
+def _with_bytes(outcome):
+    """The outcome with a successful result as bytes, the form the
+    expectations are compared and reported in."""
+    if outcome[0] == "ok":
+        return ("ok", outcome[1], bytes.fromhex(outcome[2]))
+    return outcome
+
+
 def run_bitlisp(program_bytes, env_bytes, max_cost):
-    try:
-        cost, result = run_serialized(program_bytes, env_bytes, max_cost)
-    except BitLispError as exc:
-        return ("err", exc.code)
-    return ("ok", cost, result)
+    return _with_bytes(outcomes.run_bitlisp(program_bytes, env_bytes, max_cost))
 
 
 def run_consensus(program_bytes, env_bytes, max_cost):
-    try:
-        cost, node = chia_rs.run_chia_program(program_bytes, env_bytes, max_cost, 0)
-    except Exception as exc:  # chia_rs raises ValueError
-        return ("err", str(exc))
-    stack = [node]
-    build = []
-    while stack:
-        item = stack.pop()
-        if item.atom is not None:
-            build.append(item.atom)
-        else:
-            left, right = item.pair
-            build.append(None)
-            stack.append(right)
-            stack.append(left)
-    tree = []
-    for item in reversed(build):
-        if item is None:
-            left = tree.pop()
-            right = tree.pop()
-            tree.append((left, right))
-        else:
-            tree.append(item)
-    (root,) = tree
-    return ("ok", cost, serialize(root))
+    return _with_bytes(outcomes.run_rs(program_bytes, env_bytes, max_cost))
 
 
 def expected_result_bytes(case):

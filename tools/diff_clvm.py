@@ -55,7 +55,6 @@ Usage:
 """
 
 import argparse
-import io
 import random
 import sys
 from pathlib import Path
@@ -63,19 +62,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-import chia_rs  # noqa: E402
-from bitlisp import (  # noqa: E402
-    BitLispError,
-    int_to_atom,
-    run_serialized,
-    serialize,
-)
-from clvm import SExp  # noqa: E402
-from clvm import run_program as clvm_run_program  # noqa: E402
-from clvm.operators import OPERATOR_LOOKUP  # noqa: E402
-from clvm.serialize import sexp_from_stream, sexp_to_stream  # noqa: E402
-
-MAX_COST = 11_000_000_000
+import outcomes  # noqa: E402
+from bitlisp import int_to_atom, serialize  # noqa: E402
+from outcomes import MAX_COST, run_bitlisp  # noqa: E402
 
 # Error message fragments mapped to bitlisp error codes.
 RS_ERRORS = {
@@ -111,6 +100,10 @@ RS_ERRORS = {
 # The generator emits improper tails, so every comparison against a
 # Python-side arg_not_pair must go through py_outcome_matches below.
 PY_ERRORS = {
+    # Policy, not consensus: the Python oracle refuses a negative
+    # division operand where consensus does floor division. First, so
+    # no later fragment claims the message.
+    "div operator with negative operands is deprecated": "policy_div",
     "path into atom": "path_into_atom",
     "div with 0": "div_by_zero",
     "divmod with 0": "div_by_zero",
@@ -131,14 +124,25 @@ PY_ERRORS = {
     "requires int32 args": "bad_index",
     "shift too large": "shift_too_large",
 }
-PY_POLICY_DIV = "div operator with negative operands is deprecated"
 
 
-def classify(message, table):
+def classify(outcome, table):
+    """An oracle outcome with its error message replaced by the
+    bitlisp error code of the first table fragment it contains."""
+    if outcome[0] == "ok":
+        return outcome
     for fragment, code in table.items():
-        if fragment in message:
-            return code
-    return f"UNMAPPED({message})"
+        if fragment in outcome[1]:
+            return ("err", code)
+    return ("err", f"UNMAPPED({outcome[1]})")
+
+
+def run_rs(program, env, max_cost):
+    return classify(outcomes.run_rs(program, env, max_cost), RS_ERRORS)
+
+
+def run_py(program, env, max_cost):
+    return classify(outcomes.run_py(program, env, max_cost), PY_ERRORS)
 
 
 def py_outcome_matches(expected, py_outcome):
@@ -152,52 +156,6 @@ def py_outcome_matches(expected, py_outcome):
     if py_outcome == expected:
         return True
     return expected == ("err", "bad_arg_list") and py_outcome == ("err", "arg_not_pair")
-
-
-def run_bitlisp(program, env, max_cost):
-    try:
-        cost, result = run_serialized(program, env, max_cost)
-        return ("ok", cost, result.hex())
-    except BitLispError as exc:
-        return ("err", exc.code)
-
-
-def run_rs(program, env, max_cost):
-    try:
-        cost, node = chia_rs.run_chia_program(program, env, max_cost, 0)
-    except Exception as exc:  # chia_rs raises ValueError
-        return ("err", classify(str(exc), RS_ERRORS))
-    out = bytearray()
-    stack = [node]
-    while stack:
-        n = stack.pop()
-        if n.atom is not None:
-            buf = io.BytesIO()
-            sexp_to_stream(SExp.to(n.atom), buf)
-            out += buf.getvalue()
-        else:
-            out.append(0xFF)
-            left, right = n.pair
-            stack.append(right)
-            stack.append(left)
-    return ("ok", cost, bytes(out).hex())
-
-
-def run_py(program, env, max_cost):
-    try:
-        prog = sexp_from_stream(io.BytesIO(program), SExp.to)
-        env_node = sexp_from_stream(io.BytesIO(env), SExp.to)
-        cost, result = clvm_run_program(
-            prog, env_node, OPERATOR_LOOKUP, max_cost=max_cost
-        )
-    except Exception as exc:
-        message = str(exc)
-        if PY_POLICY_DIV in message:
-            return ("policy_div",)
-        return ("err", classify(message, PY_ERRORS))
-    buf = io.BytesIO()
-    sexp_to_stream(result, buf)
-    return ("ok", cost, buf.getvalue().hex())
 
 
 class Generator:
@@ -517,7 +475,7 @@ def main():
         py_agrees = False
         if py == bl:
             py_agrees = True
-        elif py[0] == "policy_div":
+        elif py == ("err", "policy_div"):
             # The negative-division policy error, a recorded
             # divergence: it aborts the Python oracle where consensus
             # keeps evaluating, so bitlisp's outcome is unconstrained.
