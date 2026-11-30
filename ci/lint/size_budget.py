@@ -35,7 +35,7 @@ SLACK = 100
 # again inside the authoring tools, with its own limits.
 BUDGETS = (
     ("core: spec and reference", ("spec/*.md", "python/bitlisp/*.py"), 4500, 6150),
-    ("authoring tools", ("python/bitlisp_tools/*.py",), 3000, 3700),
+    ("authoring tools", ("python/bitlisp_tools/*.py",), 3000, 3600),
     ("the compiler alone", ("python/bitlisp_tools/compiler.py",), 800, 1300),
     ("puzzles", ("puzzles/*",), 700, 700),
     ("tests", ("python/tests/*.py",), 6500, 10400),

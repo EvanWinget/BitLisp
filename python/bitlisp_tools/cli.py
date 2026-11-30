@@ -1,17 +1,9 @@
-"""The one-shot command surface: bitlisp-run, bitlisp-asm,
-bitlisp-disasm, bitlisp-compile, bitlisp-curry, bitlisp-uncurry,
-bitlisp-commit.
+"""The one-shot commands: bitlisp-run, bitlisp-asm, bitlisp-disasm,
+bitlisp-compile, bitlisp-curry, bitlisp-uncurry, and bitlisp-commit.
 
-Each command is a thin main over the tools library. bitlisp-run runs
-one spend and reports the verdict. bitlisp-asm assembles a text
-s-expression to serialized bytecode hex. bitlisp-disasm renders
-serialized hex back as text. bitlisp-compile compiles a source
-program to serialized bytecode hex. bitlisp-curry fixes argument
-values into a program and bitlisp-uncurry splits them back out. The
-converters and bitlisp-curry take -T to print the program's tree
-hash instead of their usual output. bitlisp-commit prints what an
-output committing to a program commits to: the leaf script, the
-leaf hash, the merkle root, the control block, and the scriptPubKey.
+Each is a thin main over the tools library. A command's _DOC string
+is the description its --help prints above the arguments and flags,
+so it leaves to their help lines what those already say.
 """
 
 import argparse
@@ -44,30 +36,19 @@ from .runner import (
 
 _RUN_DOC = """Run one BitLisp spend and report the verdict.
 
-Takes a program, an optional solution, and a transaction context,
-runs evaluation, condition parsing, and full validation as one
-chain, and prints each emitted condition, the verdict, and the
-cost, or the error that stopped the chain.
+Runs evaluation, condition parsing, and full validation as one
+chain and prints each emitted condition, the verdict, and the cost,
+or the error that stopped the chain. Under --control-block the
+spend runs as a validator would run it, as a witness that must be a
+spend of the selected input's scriptPubKey, and the witness's size
+in bytes is printed too. bitlisp-commit prints the control block
+and the scriptPubKey that go together.
 
-A spend runs in one of two forms. Without --control-block the
-selected input's identity is taken as the context states it, which
-suits a program not yet committed to any output. With it the spend
-runs as a validator would run it: the witness is assembled from the
-solution, the program, the program's tree hash as the leaf script,
-the control block, and the --annex when given, and it must be a
-spend of the selected input's scriptPubKey. bitlisp-commit prints
-the control block and the scriptPubKey that go together. This form
-also prints the witness's size in bytes, each of which weighs one
-weight unit.
+A program or solution argument that names an existing file is read
+from it. A file that exists but does not open is an error, never a
+literal.
 
-The program and solution arguments name a file when one exists at
-that path and read as literal text otherwise. A file that exists
-but does not open is an error, never a literal. Text is the
-s-expression syntax. With --hex both read as serialized hex
-bytecode instead. An omitted solution is nil.
-
-The context argument is always a path to a JSON file holding one
-transaction object:
+The context is one transaction object:
 
     {"version": 2, "locktime": 0,
      "inputs": [{"txid": "<hex>", "index": 0,
@@ -108,13 +89,7 @@ Usage:
 
 _ASM_DOC = """Assemble a text s-expression to serialized bytecode hex.
 
-The argument names a file when one exists at that path and reads as
-literal text otherwise. With no argument the text is read from
-stdin. Prints one line of lowercase hex.
-
-With -T the output is the program's tree hash instead, the
-sha256tree digest naming the tree, so the same program hashes
-identically through every command that takes the flag.
+Prints one line of lowercase hex.
 
 Exit status 0 on success, 2 when the text does not parse or the
 file does not open.
@@ -128,16 +103,9 @@ Usage:
 
 _DISASM_DOC = """Render serialized bytecode hex as a text s-expression.
 
-The argument names a file when one exists at that path and reads as
-literal hex otherwise. With no argument the hex is read from stdin.
 Deserialization is strict, accepting only the unique canonical
 encoding, and the error line carries the consensus error code when
 it rejects the bytes.
-
-With -T the output is the program's tree hash instead of its text.
-The hash names the decoded tree, not the encoding, so bitlisp-asm
--T and bitlisp-disasm -T print the same digest for the same
-program.
 
 Exit status 0 on success, 2 when the hex does not decode or the
 file does not open.
@@ -148,28 +116,14 @@ Usage:
     bitlisp-disasm -T ff10ff02ff0580
 """
 
-
 _COMPILE_DOC = """Compile a source program to serialized bytecode hex.
 
 The input is one self-contained (program ...) form in the v0
-authoring language. The argument names a file when one exists at
-that path and reads as literal text otherwise. With no argument the
-text is read from stdin. Prints one line of lowercase hex.
-
--I adds a directory to the include search path, repeatable and
-searched in flag order, first match winning. A program's (include
-"file") declarations resolve only through this path, never an
-implicit current directory, so what a program compiles to never
-depends on where the command runs.
-
---symbols writes the program's symbol table, a JSON object mapping
-the tree hash of each compiled function body to its name and
-parameter names. The REPL's sym command loads it, so bytecode
-compiled here debugs with source names.
-
-With -T the output is the whole compiled program's tree hash
-instead of its hex, a different digest from the per-function-body
-hashes keying the symbol table. --symbols still writes either way.
+authoring language, and the output one line of lowercase hex. A
+program's (include "file") declarations resolve only through the -I
+search path, first match winning, never an implicit current
+directory. The --symbols file is what the REPL's sym command loads,
+so bytecode compiled here debugs with source names.
 
 Exit status 0 on success, 2 when the source does not compile, the
 file does not open, or the symbol file does not write.
@@ -181,23 +135,13 @@ Usage:
     bitlisp-compile -T puzzle.bl
 """
 
-
 _CURRY_DOC = """Fix argument values into a program, making a new program.
 
-The program is serialized bytecode hex, naming a file when one
-exists at that path and reading as literal hex otherwise. With no
-program argument the hex is read from stdin, so the command
-composes with bitlisp-asm and bitlisp-compile in a pipeline. Each
---arg is a text s-expression value, fixed in the order given.
-Prints the curried program as one line of lowercase hex.
-
-The curried program applies the original with the fixed values
-placed ahead of the environment, so a program taking (A B C)
-curried with one value becomes a program taking (B C). With no
---arg the wrapper is still built, a curry of zero values.
-
-With -T the output is the curried program's tree hash instead of
-its hex, the identity an output would commit to.
+The program is serialized bytecode hex, so the command composes
+with bitlisp-asm and bitlisp-compile in a pipeline. The values are
+fixed in the order given: a program taking (A B C) curried with one
+value becomes a program taking (B C). Prints the curried program as
+one line of lowercase hex.
 
 Exit status 0 on success, 2 when the hex does not decode, a value
 does not parse, or the file does not open.
@@ -208,21 +152,14 @@ Usage:
     bitlisp-compile puzzle.bl | bitlisp-curry -a 600 -T
 """
 
-
 _UNCURRY_DOC = """Split a curried program back into program and values.
 
-The argument is serialized bytecode hex, naming a file when one
-exists at that path and reading as literal hex otherwise, or stdin
-when omitted. Prints the inner program's hex on the first line,
-then one fixed value per line as text, in currying order. A curry
-of zero values prints only the program line.
-
-The shape check is strict: input that decodes but is not exactly
-the curried shape is an error, never a partial answer. The check
-proves shape, not history: a compiled program that declares
-functions has the same shape, so it splits into its main body and
-its function tree, and a zero exit status is never evidence that
-currying happened.
+Prints the inner program's hex on the first line, then one fixed
+value per line as text, in currying order. Input that decodes but
+is not exactly the curried shape is an error, never a partial
+answer. The check proves shape, not history: a compiled program
+that declares functions has the same shape, so a zero exit status
+is never evidence that currying happened.
 
 Exit status 0 on success, 2 when the hex does not decode, the tree
 is not a curried program, or the file does not open.
@@ -232,25 +169,15 @@ Usage:
     bitlisp-compile puzzle.bl | bitlisp-curry -a 600 | bitlisp-uncurry
 """
 
-
 _COMMIT_DOC = """Print what an output committing to a program commits to.
 
-Takes a program as text s-expression syntax, or as serialized hex
-with --hex, and prints the leaf script (the program's tree hash),
-the tapleaf hash under BitLisp's leaf version, the merkle root of
-the leaf's position in its tree, the internal key, the control
-block a spend of the leaf carries, and the taproot scriptPubKey of
-the output. The leaf sits alone in its tree unless --sibling names
-the 32-byte hashes beside it, leaf upward, at most 128 of them, in
-which case the merkle root and the control block carry that path.
-The internal key is the BIP341 nothing-up-my-sleeve point unless
---internal-key names one, so the default output has no key path.
-The control block's first byte is the leaf version with the output
-key's parity in its low bit, so it reads d0 or d1 depending on the
-key and the tree.
-
-The program argument names a file when one exists at that path and
-reads as the literal otherwise, or comes from stdin when omitted.
+Prints six lines: the leaf script (the program's tree hash), the
+tapleaf hash under BitLisp's leaf version, the merkle root of the
+leaf's position in its tree, the internal key, the control block a
+spend of the leaf carries, and the taproot scriptPubKey of the
+output. The leaf sits alone in its tree unless --sibling names the
+hashes beside it, at most 128 of them. Under the default internal
+key the output has no key path.
 
 Exit status 0 on success, 2 when the program does not parse, a hash
 or key is not 32 bytes of hex, there are more than 128 siblings,
