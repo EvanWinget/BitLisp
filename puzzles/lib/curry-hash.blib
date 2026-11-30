@@ -11,8 +11,8 @@
   ; The tree hashes of those fixed atoms, each one sha256 call over
   ; the atom prefix 0x01 and the atom's own bytes, made where it is
   ; used. A precomputed constant would put its 32 bytes into the
-  ; program at every use, 35 bytes against 9 for the call, and a
-  ; program's bytes are scarcer than its run-time cost.
+  ; program at every use, 35 bytes against at most 9 for the call,
+  ; and a program's bytes are scarcer than its run-time cost.
   (defun-inline apply-hash () (sha256 0x0102))
   (defun-inline one-hash () (sha256 0x0101))
   (defun-inline cons-hash () (sha256 0x0104))
