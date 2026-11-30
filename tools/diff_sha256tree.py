@@ -40,6 +40,7 @@ run and prints the case with the seed, so a failure reproduces with:
 import argparse
 import random
 import sys
+from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -155,21 +156,17 @@ def main():
     flag = chia_rs.ENABLE_SHA256_TREE
     rng = random.Random(args.seed)
     gen = TreeGenerator(rng, args.max_depth)
-    failures = 0
-    stats = {
-        "full": 0,
-        "boundary": 0,
-        "utility": 0,
-        "in_language": 0,
-        "arity": 0,
-        "exponential": 0,
-        "flags0": 0,
-    }
+    stats = Counter()
 
-    def fail(kind, detail):
-        nonlocal failures
-        failures += 1
-        print(f"MISMATCH {kind} seed={args.seed}: {detail}")
+    def check(kind, agreed, detail):
+        """Counts one comparison under its kind, or prints it and
+        counts a failure. Returns whether it agreed."""
+        if agreed:
+            stats[kind] += 1
+        else:
+            stats["failures"] += 1
+            print(f"MISMATCH {kind} seed={args.seed}: {detail}")
+        return agreed
 
     for i in range(args.count):
         shared = rng.random() < 0.25
@@ -182,83 +179,64 @@ def main():
             env_node = NIL
         program = serialize(program_node)
         env = serialize(env_node)
+        case = f"#{i} prog={program.hex()} env={env.hex()}"
 
         bl = run_bitlisp(program, env, MAX_COST)
         rs = run_rs(program, env, MAX_COST, flag)
-        if bl != rs:
-            fail("full", f"#{i} prog={program.hex()} env={env.hex()} {bl} vs {rs}")
+        if not check("full", bl == rs, f"{case} {bl} vs {rs}") or bl[0] != "ok":
             continue
-        stats["full"] += 1
 
         # Leg 4: at flags 0 both oracles must treat 0x3f as an
         # unknown operator, accepted with result nil, the oracle side
         # of the recorded divergence. Costs are not compared, the
         # unknown-op charge has nothing to do with the operator's.
-        # Guarded on success so an erroring argument's failure is
-        # never misread as unknown-op rejection.
-        if bl[0] == "ok":
-            rs0 = run_rs(program, env, MAX_COST, 0)
-            py0 = run_py(program, env, MAX_COST)
-            if rs0[0] != "ok" or rs0[2] != "80" or py0[0] != "ok" or py0[2] != "80":
-                fail(
-                    "flags0",
-                    f"#{i} prog={program.hex()} env={env.hex()} rs={rs0} py={py0}",
-                )
-            else:
-                stats["flags0"] += 1
+        # Reached only on success, so an erroring argument's failure
+        # is never misread as unknown-op rejection.
+        rs0 = run_rs(program, env, MAX_COST, 0)
+        py0 = run_py(program, env, MAX_COST)
+        nil = all(o[0] == "ok" and o[2] == "80" for o in (rs0, py0))
+        check("flags0", nil, f"{case} rs={rs0} py={py0}")
 
-        if bl[0] == "ok":
-            budget = bl[1] + rng.choice((-2, -1, 0))
-            bl_b = run_bitlisp(program, env, budget)
-            rs_b = run_rs(program, env, budget, flag)
-            if bl_b != rs_b:
-                fail(
-                    "boundary",
-                    f"#{i} prog={program.hex()} env={env.hex()} "
-                    f"budget={budget} {bl_b} vs {rs_b}",
-                )
-            else:
-                stats["boundary"] += 1
+        budget = bl[1] + rng.choice((-2, -1, 0))
+        bl_b = run_bitlisp(program, env, budget)
+        rs_b = run_rs(program, env, budget, flag)
+        check("boundary", bl_b == rs_b, f"{case} budget={budget} {bl_b} vs {rs_b}")
 
-        if not shared and bl[0] == "ok":
-            digest = bytes(chia_rs.tree_hash(serialize(tree))).hex()
-            if bl[2] != "a0" + digest:
-                fail(
-                    "utility", f"#{i} tree={serialize(tree).hex()} {bl[2]} vs {digest}"
-                )
-            else:
-                stats["utility"] += 1
-
-        if not shared and bl[0] == "ok" and rng.random() < 0.25:
+        if shared:
+            continue
+        tree_hex = serialize(tree).hex()
+        digest = bytes(chia_rs.tree_hash(serialize(tree))).hex()
+        check(
+            "utility",
+            bl[2] == "a0" + digest,
+            f"#{i} tree={tree_hex} {bl[2]} vs {digest}",
+        )
+        if rng.random() < 0.25:
             ref_program = serialize(in_language_program(tree))
-            ref_bl = run_bitlisp(ref_program, env, MAX_COST)
-            ref_rs = run_rs(ref_program, env, MAX_COST, 0)
-            ref_py = run_py(ref_program, env, MAX_COST)
-            outcomes = {
-                "bitlisp": ref_bl[2] if ref_bl[0] == "ok" else ref_bl,
-                "chia_rs": ref_rs[2] if ref_rs[0] == "ok" else ref_rs,
-                "clvm": ref_py[2] if ref_py[0] == "ok" else ref_py,
+            references = {
+                "bitlisp": run_bitlisp(ref_program, env, MAX_COST),
+                "chia_rs": run_rs(ref_program, env, MAX_COST, 0),
+                "clvm": run_py(ref_program, env, MAX_COST),
             }
-            if any(value != bl[2] for value in outcomes.values()):
-                fail(
-                    "in_language",
-                    f"#{i} tree={serialize(tree).hex()} op={bl[2]} {outcomes}",
-                )
-            else:
-                stats["in_language"] += 1
+            results = {
+                name: outcome[2] if outcome[0] == "ok" else outcome
+                for name, outcome in references.items()
+            }
+            check(
+                "in_language",
+                all(result == bl[2] for result in results.values()),
+                f"#{i} tree={tree_hex} op={bl[2]} {results}",
+            )
 
     for argc in (0, 2, 3):
         node = NIL
         for _ in range(argc):
             node = (q(gen.atom()), node)
         program = serialize((OP, node))
-        env = serialize(NIL)
-        bl = run_bitlisp(program, env, MAX_COST)
-        rs = run_rs(program, env, MAX_COST, flag)
-        if bl != rs or bl != ("err", "wrong_arg_count"):
-            fail("arity", f"argc={argc} {bl} vs {rs}")
-        else:
-            stats["arity"] += 1
+        bl = run_bitlisp(program, serialize(NIL), MAX_COST)
+        rs = run_rs(program, serialize(NIL), MAX_COST, flag)
+        wrong_count = ("err", "wrong_arg_count")
+        check("arity", bl == rs == wrong_count, f"argc={argc} {bl} vs {rs}")
 
     # Exponential shared-environment DAG: k nested applies of
     # (a (q . inner) (c 1 1)) double the reachable environment per
@@ -275,19 +253,17 @@ def main():
     budget = rng.randint(50_000, 2_000_000)
     bl = run_bitlisp(program, env, budget)
     rs = run_rs(program, env, budget, flag)
-    if bl != rs or bl != ("err", "cost_exceeded"):
-        fail("exponential", f"k={k} budget={budget} {bl} vs {rs}")
-    else:
-        stats["exponential"] += 1
+    burst = ("err", "cost_exceeded")
+    check("exponential", bl == rs == burst, f"k={k} budget={budget} {bl} vs {rs}")
 
     print(
         f"diff_sha256tree: seed={args.seed}, {stats['full']} full, "
         f"{stats['flags0']} flags0, {stats['boundary']} boundary, "
         f"{stats['utility']} utility, {stats['in_language']} in-language, "
         f"{stats['arity']} arity, {stats['exponential']} exponential, "
-        f"{failures} failures"
+        f"{stats['failures']} failures"
     )
-    return 1 if failures else 0
+    return 1 if stats["failures"] else 0
 
 
 if __name__ == "__main__":
