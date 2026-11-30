@@ -34,6 +34,7 @@ from bitlisp_tools.compiler import (  # noqa: E402
     symbols_to_json,
     tree_hash,
 )
+from bitlisp_tools.curry import curry  # noqa: E402
 from bitlisp_tools.runner import DEFAULT_MAX_COST, load_context, run_spend  # noqa: E402
 from support import filler_identity_json  # noqa: E402
 
@@ -44,6 +45,12 @@ def _run_program(source, solution_text="()"):
     program, table = compile_program(source)
     cost, result = run(program, assemble(solution_text), BUDGET)
     return program, table, result
+
+
+def _run_error(program, solution_text):
+    with pytest.raises(BitLispError) as excinfo:
+        run(program, assemble(solution_text), BUDGET)
+    return excinfo.value.code
 
 
 def _defs(*declarations):
@@ -103,19 +110,22 @@ def test_condition_constants_cover_the_costed_vocabulary():
     assert table == set(CONDITION_COSTS)
 
 
-# Exact codegen pins.
+# Exact codegen pins. The construct pins leave the parameter list
+# open with a dotted tail, so each pinned text is the construct
+# alone. The check a closed list adds is pinned whole in the tests
+# after them.
 
 
 def test_pin_single_function():
     program, _, result = _run_program(
-        "(program (X) (defun double (N) (* 2 N)) (double X))", "(21)"
+        "(program (X . REST) (defun double (N) (* 2 N)) (double X))", "(21)"
     )
     assert disassemble(program) == "(a (q 2 2 (c 2 (c 5 ()))) (c (q 18 (q . 2) 5) 1))"
     assert result == int_to_atom(42)
 
 
 def test_pin_two_functions_balanced_tree():
-    source = """(program (X Y)
+    source = """(program (X Y . REST)
         (defun square (N) (* N N))
         (defun hyp (A B) (+ (square A) (square B)))
         (hyp X Y))"""
@@ -134,18 +144,18 @@ def test_pin_two_functions_balanced_tree():
 
 
 def test_pin_no_functions_emits_bare():
-    program, _, result = _run_program("(program (X Y) (+ X Y))", "(2 3)")
+    program, _, result = _run_program("(program (X Y . REST) (+ X Y))", "(2 3)")
     assert disassemble(program) == "(+ 2 5)"
     assert result == int_to_atom(5)
 
 
 def test_pin_if_shape():
-    program, _, _ = _run_program("(program (X) (if X 1 2))", "(1)")
+    program, _, _ = _run_program("(program (X . REST) (if X 1 2))", "(1)")
     assert disassemble(program) == "(a (i 2 (q 1 . 1) (q 1 . 2)) 1)"
 
 
 def test_pin_list_and_nil():
-    program, _, result = _run_program("(program () (list 1 () (list)))")
+    program, _, result = _run_program("(program REST (list 1 () (list)))")
     assert disassemble(program) == "(c (q . 1) (c () (c () ())))"
     assert result == assemble("(1 () ())")
 
@@ -154,9 +164,11 @@ def test_pin_list_star_shapes():
     # A lone tail has nothing to cons and compiles bare, and each
     # further item adds one cons, the built list ending in the tail
     # instead of nil.
-    program, _, _ = _run_program("(program (T) (list* T))", "((5 6))")
+    program, _, _ = _run_program("(program (T . REST) (list* T))", "((5 6))")
     assert disassemble(program) == "2"
-    program, _, result = _run_program("(program (A B T) (list* A B T))", "(1 2 (5 6))")
+    program, _, result = _run_program(
+        "(program (A B T . REST) (list* A B T))", "(1 2 (5 6))"
+    )
     assert disassemble(program) == "(c 2 (c 5 11))"
     assert result == assemble("(1 2 5 6)")
 
@@ -169,12 +181,13 @@ def test_pin_let_shapes():
     # path 5 outside the let, reads path 11 through the tail.
     # Empty bindings compile the body bare.
     program, _, result = _run_program(
-        "(program (X) (let ((A (+ X 1))) (* A A)))", "(4)"
+        "(program (X . REST) (let ((A (+ X 1))) (* A A)))", "(4)"
     )
     assert disassemble(program) == "(a (q 18 2 2) (c (+ 2 (q . 1)) 1))"
     assert result == int_to_atom(25)
     program, _, result = _run_program(
-        "(program (X) (defun double (N) (* 2 N)) (let ((A (double X))) (+ A A X)))",
+        "(program (X . REST) (defun double (N) (* 2 N))"
+        " (let ((A (double X))) (+ A A X)))",
         "(5)",
     )
     assert disassemble(program) == (
@@ -182,12 +195,12 @@ def test_pin_let_shapes():
         "(c (q 18 (q . 2) 5) 1))"
     )
     assert result == int_to_atom(25)
-    program, _, _ = _run_program("(program (X) (let () (+ X 1)))", "(9)")
+    program, _, _ = _run_program("(program (X . REST) (let () (+ X 1)))", "(9)")
     assert disassemble(program) == "(+ 2 (q . 1))"
     # Two bindings: the second name reads one rest step deeper, and
     # the old environment lands behind both consed values.
     program, _, result = _run_program(
-        "(program (X Y) (let ((A X) (B Y)) (c A B)))", "(7 9)"
+        "(program (X Y . REST) (let ((A X) (B Y)) (c A B)))", "(7 9)"
     )
     assert disassemble(program) == "(a (q 4 2 5) (c 2 (c 5 1)))"
     assert result == (int_to_atom(7), int_to_atom(9))
@@ -195,14 +208,14 @@ def test_pin_let_shapes():
 
 def test_pin_constant_inlines():
     program, _, result = _run_program(
-        "(program (AMT) (defconstant FEE 500) (- AMT FEE))", "(1200)"
+        "(program (AMT . REST) (defconstant FEE 500) (- AMT FEE))", "(1200)"
     )
     assert disassemble(program) == "(- 2 (q . 500))"
     assert result == int_to_atom(700)
 
 
 def test_pin_condition_constant_inlines():
-    program, _, _ = _run_program("(program () CREATE_OUTPUT)")
+    program, _, _ = _run_program("(program REST CREATE_OUTPUT)")
     assert disassemble(program) == "(q . 1)"
 
 
@@ -210,11 +223,13 @@ def test_pin_assert_shapes():
     # One operand has nothing to check and compiles bare. Each
     # condition adds one lazy if level whose untaken branch is the
     # raise.
-    program, _, _ = _run_program("(program (V) (assert V))", "(1)")
+    program, _, _ = _run_program("(program (V . REST) (assert V))", "(1)")
     assert disassemble(program) == "2"
-    program, _, _ = _run_program("(program (C V) (assert C V))", "(1 7)")
+    program, _, _ = _run_program("(program (C V . REST) (assert C V))", "(1 7)")
     assert disassemble(program) == "(a (i 2 (q . 5) (q 8)) 1)"
-    program, _, _ = _run_program("(program (C1 C2 V) (assert C1 C2 V))", "(1 1 7)")
+    program, _, _ = _run_program(
+        "(program (C1 C2 V . REST) (assert C1 C2 V))", "(1 1 7)"
+    )
     assert disassemble(program) == "(a (i 2 (q 2 (i 5 (q . 11) (q 8)) 1) (q 8)) 1)"
 
 
@@ -222,23 +237,131 @@ def test_pin_and_shapes():
     # Empty and is the constant 1. Single-operand and and or emit
     # the identical boolean-normalizing tree, pinned in both tests
     # so a value-returning regression fails loudly.
-    program, _, _ = _run_program("(program (A) (and))", "(1)")
+    program, _, _ = _run_program("(program (A . REST) (and))", "(1)")
     assert disassemble(program) == "(q . 1)"
-    program, _, _ = _run_program("(program (A) (and A))", "(1)")
+    program, _, _ = _run_program("(program (A . REST) (and A))", "(1)")
     assert disassemble(program) == "(a (i 2 (q 1 . 1) (q)) 1)"
-    program, _, _ = _run_program("(program (A B) (and A B))", "(1 1)")
+    program, _, _ = _run_program("(program (A B . REST) (and A B))", "(1 1)")
     assert disassemble(program) == "(a (i 2 (q 2 (i 5 (q 1 . 1) (q)) 1) (q)) 1)"
 
 
 def test_pin_or_shapes():
     # Empty or is bare nil, the one-byte emission every nil literal
     # gets.
-    program, _, _ = _run_program("(program (A) (or))", "(1)")
+    program, _, _ = _run_program("(program (A . REST) (or))", "(1)")
     assert disassemble(program) == "()"
-    program, _, _ = _run_program("(program (A) (or A))", "(1)")
+    program, _, _ = _run_program("(program (A . REST) (or A))", "(1)")
     assert disassemble(program) == "(a (i 2 (q 1 . 1) (q)) 1)"
-    program, _, _ = _run_program("(program (A B) (or A B))", "(1 1)")
+    program, _, _ = _run_program("(program (A B . REST) (or A B))", "(1 1)")
     assert disassemble(program) == "(a (i 2 (q 1 . 1) (q 2 (i 5 (q 1 . 1) (q)) 1)) 1)"
+
+
+# The solution shape check a closed parameter list compiles to.
+
+
+def test_pin_shape_check_one_list():
+    # The list (X Y) ends at path 7, and anything there selects the
+    # raise before the body runs.
+    program, _, result = _run_program("(program (X Y) (+ X Y))", "(2 3)")
+    assert disassemble(program) == "(a (i 7 (q 8) (q 16 2 5)) 1)"
+    assert result == int_to_atom(5)
+
+
+def test_pin_shape_check_nested_lists_fold_under_any():
+    # The inner list (A B) ends at path 14 and the outer at 7, in
+    # the order the arguments are written.
+    program, _, result = _run_program("(program ((A B) C) (+ A C))", "((2 9) 3)")
+    assert disassemble(program) == "(a (i (any 14 7) (q 8) (q 16 4 5)) 1)"
+    assert result == int_to_atom(5)
+
+
+def test_pin_shape_check_sits_inside_the_main_expression():
+    # With a function tree the arguments root at path 3, so the
+    # list (X) ends at path 7 and the check wraps the main
+    # expression, not the tree.
+    program, _, result = _run_program(
+        "(program (X) (defun double (N) (* 2 N)) (double X))", "(21)"
+    )
+    assert disassemble(program) == (
+        "(a (q 2 (i 7 (q 8) (q 2 2 (c 2 (c 5 ())))) 1) (c (q 18 (q . 2) 5) 1))"
+    )
+    assert result == int_to_atom(42)
+
+
+def test_pin_shape_check_empty_list_takes_only_nil():
+    program, _, result = _run_program("(program () 7)", "()")
+    assert disassemble(program) == "(a (i 1 (q 8) (q 1 . 7)) 1)"
+    assert result == int_to_atom(7)
+    assert _run_error(program, "(1)") == "user_raise"
+
+
+def test_open_parameter_tails_compile_no_check():
+    # A dotted tail and a bare name both bind whatever follows, so
+    # there is no list end to check and the body compiles bare.
+    program, _, result = _run_program("(program (X . REST) REST)", "(1 2 3)")
+    assert disassemble(program) == "3"
+    assert result == assemble("(2 3)")
+    program, _, _ = _run_program("(program ALL ALL)", "(1 2 3)")
+    assert disassemble(program) == "1"
+    # An open outer tail still leaves a nested list closed.
+    program, _, _ = _run_program("(program ((A B) . REST) A)", "((1 2) 3)")
+    assert disassemble(program) == "(a (i 14 (q 8) (q . 4)) 1)"
+
+
+@pytest.mark.parametrize(
+    "solution, code",
+    [
+        ("(2 3 4)", "user_raise"),
+        ("(2 3 . 4)", "user_raise"),
+        ("(2 3 . 0x00)", "user_raise"),
+        ("(2 3 ())", "user_raise"),
+        ("(2)", "path_into_atom"),
+        ("()", "path_into_atom"),
+        ("2", "path_into_atom"),
+    ],
+)
+def test_shape_check_rejects_every_other_solution_length(solution, code):
+    # Surplus raises whatever it is, the one-byte atom 0x00 and an
+    # extra nil argument included, and a missing argument fails the
+    # check's own path lookup, so exactly one solution shape runs.
+    program, _ = compile_program("(program (X Y) (+ X Y))")
+    assert _run_error(program, solution) == code
+
+
+def test_shape_check_rejects_surplus_in_a_nested_list():
+    program, _ = compile_program("(program ((A B) C) (+ A C))")
+    assert _run_error(program, "((2 9 1) 3)") == "user_raise"
+    assert _run_error(program, "((2 9) 3 1)") == "user_raise"
+    assert _run_error(program, "((2) 3)") == "path_into_atom"
+
+
+def test_shape_check_guards_an_unread_parameter():
+    # The check fires even when the body never reads the list, the
+    # case where nothing else would touch the surplus bytes.
+    program, _ = compile_program("(program (X Y) 7)")
+    assert run(program, assemble("(2 3)"), BUDGET)[1] == int_to_atom(7)
+    assert _run_error(program, "(2 3 4)") == "user_raise"
+
+
+def test_shape_check_of_a_curried_program_falls_on_the_solution():
+    # Currying conses the fixed values in front of the solution, so
+    # the list's end is the solution's end.
+    program, _ = compile_program("(program (FIXED X) (+ FIXED X))")
+    curried = curry(program, [int_to_atom(40)])
+    assert run(curried, assemble("(2)"), BUDGET)[1] == int_to_atom(42)
+    with pytest.raises(BitLispError) as excinfo:
+        run(curried, assemble("(2 9)"), BUDGET)
+    assert excinfo.value.code == "user_raise"
+
+
+def test_function_parameter_lists_compile_no_check():
+    # Only the program's own list reads the solution. A function's
+    # arguments are built by its call site, whose arity the compiler
+    # already checked.
+    program, _, _ = _run_program("(program ALL (defun pick (A B) A) (pick 1 2))")
+    assert disassemble(program) == (
+        "(a (q 2 2 (c 2 (c (q . 1) (c (q . 2) ())))) (c (q . 5) 1))"
+    )
 
 
 # Compile-and-run: language constructs against the reference VM.
@@ -370,7 +493,7 @@ def test_let_passes_quoted_inline_bindings_through():
     source = """(program (X)
         (defun-inline plus (V) (let ((A 3)) (+ V A)))
         (plus 5))"""
-    program, _, result = _run_program(source, "()")
+    program, _, result = _run_program(source, "(1)")
     assert result == int_to_atom(8)
     text = disassemble(program)
     assert "(q . 5)" in text
@@ -621,7 +744,7 @@ def test_defconstant_evaluates_at_compile_time():
     # the value is an expression, computed once at declaration.
     _, _, result = _run_program("(program () (defconstant K (+ 1 2)) K)")
     assert result == int_to_atom(3)
-    program, _, result = _run_program("(program () (defconstant K (q 1 2 3)) K)")
+    program, _, result = _run_program("(program REST (defconstant K (q 1 2 3)) K)")
     assert result == assemble("(1 2 3)")
     assert disassemble(program) == "(q 1 2 3)"
 
@@ -685,7 +808,7 @@ def test_variadic_call_binds_the_rest():
 
 def test_pin_inline_call_splices_the_body():
     program, _, result = _run_program(
-        "(program (X) (defun-inline double (N) (* 2 N)) (double X))", "(21)"
+        "(program (X . REST) (defun-inline double (N) (* 2 N)) (double X))", "(21)"
     )
     assert disassemble(program) == "(* (q . 2) 2)"
     assert result == int_to_atom(42)
@@ -703,7 +826,7 @@ def test_inline_call_compiles_smaller_than_its_defun_twin():
 
 def test_inline_argument_used_twice_emits_twice():
     program, _, result = _run_program(
-        "(program (X) (defun-inline dbl (N) (+ N N)) (dbl (f X)))", "((5))"
+        "(program (X . REST) (defun-inline dbl (N) (+ N N)) (dbl (f X)))", "((5))"
     )
     assert disassemble(program) == "(+ (f 2) (f 2))"
     assert result == int_to_atom(10)
@@ -713,7 +836,7 @@ def test_inline_unused_argument_never_evaluates():
     # Call-by-name laziness, the classic contract: the raise in the
     # discarded argument vanishes from the compiled program.
     program, _, result = _run_program(
-        "(program (X) (defun-inline ign (A) 7) (ign (x)))", "(1)"
+        "(program (X . REST) (defun-inline ign (A) 7) (ign (x)))", "(1)"
     )
     assert disassemble(program) == "(q . 7)"
     assert result == int_to_atom(7)

@@ -108,7 +108,7 @@ def test_growth_is_free_for_a_length_only_program():
     # before this unit's helpers joined the library: unreached
     # declarations prune, so library growth cannot move any
     # existing program's bytes.
-    source = '(program (ITEMS) (include "list.blib") (length ITEMS))'
+    source = '(program (ITEMS . REST) (include "list.blib") (length ITEMS))'
     program, _ = compile_program(source, include_paths=INCLUDES)
     assert serialize(program).hex() == (
         "ff02ffff01ff02ff02ffff04ff02ffff04ff05ff80808080ffff04ffff01ff02ffff03"
