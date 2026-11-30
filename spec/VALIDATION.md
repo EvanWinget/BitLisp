@@ -364,61 +364,20 @@ a different transaction.
 Two conditions are identical when their opcodes are equal and
 their operands are equal, operand by operand, equal as trees with
 corresponding atoms byte-exact. Identity is a property of the
-condition alone. What a condition contributes may still depend on
-the input that carries it: rule 3's self specifiers make
-identical ASSURE conditions of different inputs contribute
-distinct records, and an assert's fact may read the carrying
-input's own fields.
+condition alone.
 
 The validator never merges, deduplicates, or collapses
 conditions: every occurrence, identical or not, within one input
 or across inputs, is checked by the rules of this document
-individually.
+individually. What duplication means therefore follows from what
+the condition produces. Claims, message records, and fee reserves
+are counted: each occurrence produces its own. Asserts are
+idempotent within their input: identical occurrences in one
+input's condition list hold or fail together. An entry defined as
+an assert commits to that idempotence: no meaning may attach to
+how many times it occurs in one condition list.
 
-What duplication means follows from what the condition produces,
-as its entry in `spec/CONDITIONS.md` states:
-
-- **Claims are counted.** Each occurrence, in one input or many,
-  produces its own claim, and validation assigns every claim its
-  own satisfier: k identical CREATE_OUTPUT conditions demand k
-  output slots of the claimed content under rule 1.
-- **Message records are counted.** Each occurrence contributes
-  its own weight to rule 3's ledger: duplicating one half of a
-  balanced pair unbalances it.
-- **Fee reserves are counted.** Each occurrence adds its operand
-  to rule 7's total: duplicating a reserve doubles the demand.
-- **Asserts are idempotent within their input.** An assert reads
-  a fact and consumes nothing, so identical occurrences in one
-  input's condition list hold or fail together. Identical
-  occurrences in different inputs each read their own carrying
-  input's fields, and diverge where those fields do: an assert
-  reading the carrying input's sequence can hold in one input
-  and fail in another. Occurrences with differing operands are
-  checked independently, and the transaction is valid only if
-  every one holds.
-- **A condition producing no claim, assert, record, or reserve
-  constrains nothing.** Identical ANNOUNCE occurrences within one input
-  create one fact, so duplicating an ANNOUNCE within its input
-  never changes any assert's outcome. ANNOUNCE conditions of
-  different inputs create distinct facts under rule 3, whatever
-  their operands. A reserved condition's occurrences each charge
-  their declared cost under rule 6.
-
-This classification binds future rules. An entry whose
-occurrences must accumulate is defined to produce claims,
-records, or reserves, never asserts. An entry defined as an assert commits to
-idempotence within its input: no meaning may attach to how many
-times it occurs in one condition list.
-
-Every occurrence enters the spend's cost accounting individually,
-under the accounting rule 5 defines, and a condition's charge may
-never depend on whether the condition is identical to another.
-This rule constrains pricing in no other way.
-
-Like rule 2, this rule performs no computation and defines no
-error. Every check a duplicate triggers, and every error it can
-produce, belongs to the rule governing what the condition
-produces.
+This rule performs no computation and defines no error.
 
 ### 5. Per-condition costing
 
