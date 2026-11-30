@@ -80,6 +80,11 @@ if ! python3 ci/lint/lint_prose.py; then
     fail "prose style"
 fi
 
+echo "== size budget =="
+if ! python3 ci/lint/size_budget.py; then
+    fail "size budget (ceilings are in ci/lint/size_budget.py)"
+fi
+
 if [ "$FAILED" -ne 0 ]; then
     echo "lint: at least one check failed" >&2
     exit 1
