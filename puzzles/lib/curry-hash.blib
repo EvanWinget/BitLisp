@@ -6,13 +6,17 @@
 ; its bytes, the hash of a pair is sha256 of 0x02 then both child
 ; hashes, exactly what the sha256tree operator computes. The fixed
 ; atoms of the curried shape are apply (2), quote and the trailing
-; environment path (both 1), and cons (4), so their hashes are
-; compile-time constants.
+; environment path (both 1), and cons (4).
 (
-  (defconstant APPLY_HASH (sha256 1 2))
-  (defconstant ONE_HASH (sha256 1 1))
-  (defconstant CONS_HASH (sha256 1 4))
-  (defconstant NIL_HASH (sha256 1 ()))
+  ; The tree hashes of those fixed atoms, each one sha256 call over
+  ; the atom prefix 0x01 and the atom's own bytes, made where it is
+  ; used. A precomputed constant would put its 32 bytes into the
+  ; program at every use, 35 bytes against at most 9 for the call,
+  ; and a program's bytes are scarcer than its run-time cost.
+  (defun-inline apply-hash () (sha256 0x0102))
+  (defun-inline one-hash () (sha256 0x0101))
+  (defun-inline cons-hash () (sha256 0x0104))
+  (defun-inline nil-hash () (sha256 0x01))
 
   ; The hash of the value chain (c (q . v) <rest>), ending at the
   ; bare path 1 that passes the received environment through. Each
@@ -20,15 +24,15 @@
   ; value first.
   (defun env-chain-hash (VALUE_HASHES)
     (if VALUE_HASHES
-        (sha256 2 CONS_HASH
-          (sha256 2 (sha256 2 ONE_HASH (f VALUE_HASHES))
-                    (sha256 2 (env-chain-hash (r VALUE_HASHES)) NIL_HASH)))
-        ONE_HASH))
+        (sha256 2 (cons-hash)
+          (sha256 2 (sha256 2 (one-hash) (f VALUE_HASHES))
+                    (sha256 2 (env-chain-hash (r VALUE_HASHES)) (nil-hash))))
+        (one-hash)))
 
   ; The tree hash of the whole curried program, from the uncurried
   ; program's tree hash and the fixed values' tree hashes.
   (defun curried-tree-hash (MOD_HASH VALUE_HASHES)
-    (sha256 2 APPLY_HASH
-      (sha256 2 (sha256 2 ONE_HASH MOD_HASH)
-                (sha256 2 (env-chain-hash VALUE_HASHES) NIL_HASH))))
+    (sha256 2 (apply-hash)
+      (sha256 2 (sha256 2 (one-hash) MOD_HASH)
+                (sha256 2 (env-chain-hash VALUE_HASHES) (nil-hash)))))
 )

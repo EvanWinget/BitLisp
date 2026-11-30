@@ -271,9 +271,13 @@ the trigger.
    most of the need. The tagged leaf and branch hashing a successor
    builder needs is a small library file beside `curry-hash.blib`,
    its tag digests compile-time constants as the curry library's
-   are. That file is a new library surface under the language
-   freeze, admitted as the scheme's own consequence and recorded
-   with this unit in the execution plan.
+   were when this was decided. The curry library's four atom
+   hashes have since become run-time `sha256` calls, 186 bytes
+   smaller in every program that includes it, and the tag digests
+   take whichever form measures smaller when that file is written.
+   That file is a new library surface under the language freeze,
+   admitted as the scheme's own consequence and recorded with this
+   unit in the execution plan.
 
 10. **The singleton's constant scriptPubKey stands.** RATIFIED
     (decision by Evan, 2026-09-06, via the approved unit plan). The
