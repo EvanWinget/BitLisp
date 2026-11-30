@@ -1,7 +1,8 @@
 # BitLisp Conditions
 
-Status: normative and complete for v0. Every entry carries its
-semantics, arguments, cost line, and validation rule reference.
+Status: normative and complete for v0. The vocabulary table
+carries each condition's arguments, cost line, and validation rule
+reference, and its entry the semantics.
 Costs are charged under the accounting and charge order of
 VALIDATION.md rule 5, with the constants in COSTS.md section 10.
 
@@ -107,9 +108,9 @@ from its name, and a violation is `bad_condition_arg`:
 | --- | --- |
 | `amount`, `reserve` | minimally encoded integer, 0 to 2,100,000,000,000,000 (MAX_MONEY, in satoshis) |
 | `scriptPubKey` | atom of 0 to 10,000 bytes. As CREATE_OUTPUT's claim content the empty atom is rejected |
-| `txid`, `tapleaf`, `merkleRoot`, `annex_hash`, `outputs_hash` | atom of exactly 32 bytes |
+| `txid`, `annex_hash`, `outputs_hash`, and the specifier operands `tapleaf` and `merkleRoot` | atom of exactly 32 bytes |
 | `pubkey` | atom of exactly 32 bytes, an x-only public key |
-| `internal_key` | atom of exactly 32 bytes. CREATE_OUTPUT_TAPROOT's must also satisfy its point derivation, ASSERT_MY_TAPTREE's is not checked to lift to a curve point |
+| `internal_key` | atom of exactly 32 bytes. CREATE_OUTPUT_TAPROOT's must also satisfy its point derivation, which runs after the condition's charge (VALIDATION.md rule 5). ASSERT_MY_TAPTREE's is not checked to lift to a curve point |
 | `merkle_root` | atom of exactly 32 bytes, or for CREATE_OUTPUT_TAPROOT of exactly 0 or exactly 32 bytes |
 | `outpoint` | atom of exactly 36 bytes: the consumed outpoint's 32 txid bytes followed by its 32-bit index in little-endian byte order, the wire serialization |
 | `signature` | atom of exactly 64 bytes |
@@ -170,9 +171,9 @@ The eight conditions of this family assert that a BIP340 Schnorr
 signature over secp256k1 accompanies the spend. Each carries three
 operands, a public key, a message, and a signature, and is
 satisfied exactly when the signature verifies for the public key
-over the digest its entry defines. Verification is BIP340's
-Verify algorithm, the relation VM.md's `secp_verify` entry pins
-for a non-empty signature.
+over the digest its row of the family table defines. Verification
+is BIP340's Verify algorithm, the relation VM.md's `secp_verify`
+entry pins for a non-empty signature.
 Every condition of this family is an assert: it claims nothing,
 consumes nothing, and reads only its own operands and the carrying
 input's own prevout data in the transaction view.
