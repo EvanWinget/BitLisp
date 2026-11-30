@@ -36,6 +36,10 @@
 - [lang/language.md](lang/language.md): the v0 authoring language,
   the program form, its declarations and special forms, the
   compiled environment shape, and the symbol table format.
+- [lang/language-record.md](lang/language-record.md): the decision
+  record for the authoring language and its compiler, the
+  2026-11-29 study against Rue and ten other toolchains, and what
+  would reopen the choice.
 - [lang/repl.md](lang/repl.md): the bitlisp REPL, its debugger, and
   the one-shot converter and compiler commands beside it.
 - [lang/curry.md](lang/curry.md): currying and program identity,
