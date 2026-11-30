@@ -25,6 +25,7 @@ program's solution is always data and never compiles.
 """
 
 import cmd
+import contextlib
 import functools
 import json
 import os
@@ -646,33 +647,28 @@ def _command_summary():
     )
 
 
-def _wire_history():
-    """Loads readline history, returning the path to save on exit,
-    or None when readline is unavailable."""
+@contextlib.contextmanager
+def _history():
+    """Line-editing history for an interactive session: read from the
+    history file now, written back when the block ends. Nothing
+    happens where readline is unavailable, and a history file that
+    does not read or write is not an error."""
     try:
         import readline
     except ImportError:
-        return None
+        yield
+        return
     path = os.environ.get(
         "BITLISP_HISTORY", os.path.join(os.path.expanduser("~"), ".bitlisp_history")
     )
-    try:
+    with contextlib.suppress(OSError):
         readline.read_history_file(path)
-    except OSError:
-        pass
     readline.set_history_length(_HISTORY_LENGTH)
-    return path
-
-
-def _save_history(path):
-    if path is None:
-        return
-    import readline
-
     try:
-        readline.write_history_file(path)
-    except OSError:
-        pass
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            readline.write_history_file(path)
 
 
 def main(argv=None):
@@ -718,13 +714,12 @@ def main(argv=None):
     if not interactive:
         # Piped input reads as a script: no prompt, no banner.
         shell.prompt = ""
-    history_path = _wire_history() if interactive else None
     intro = "BitLisp REPL. Type help for commands." if interactive else None
-    try:
+    with _history() if interactive else contextlib.nullcontext():
         while True:
             try:
                 shell.cmdloop(intro=intro)
-                break
+                return 0
             except KeyboardInterrupt:
                 # Cancel the line, keep the session.
                 print("^C")
@@ -734,9 +729,6 @@ def main(argv=None):
                 # otherwise kill the run with a traceback.
                 print(f"error: input is not valid UTF-8: {exc}", file=sys.stderr)
                 return 2
-    finally:
-        _save_history(history_path)
-    return 0
 
 
 if __name__ == "__main__":
