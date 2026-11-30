@@ -62,7 +62,7 @@ Rue's output is 21 to 57 percent smaller than v0's, and 19 to 24
 percent smaller than v0 source written with size in mind. The
 hand-tuning is one change: a `defconstant` holding a 32-byte hash
 inlines at every use, and computing the hash where it is used
-costs 9 bytes against 35. The rest of the gap is Rue's call
+costs at most 9 bytes against 35. The rest of the gap is Rue's call
 convention and environment layout.
 
 The guard program, for the difference in reading:
