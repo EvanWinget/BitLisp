@@ -191,7 +191,10 @@ the trigger.
    `program` form's parameter list, so strictness becomes the
    default for every compiled program at a few bytes each with no
    new consensus surface. A compiler behavior change, not a
-   language surface, landing with unit 9. A seal does not close
+   language surface, landing with unit 9. Landed in unit 9's first
+   PR: a parameter list that ends compiles to a nil check at its
+   end, a dotted tail is the author's written opt-out as a
+   tapscript drop is, and one closed list costs 20 bytes. A seal does not close
    this: seals commit to the transaction's outputs, non-witness
    data, and read no witness byte.
 

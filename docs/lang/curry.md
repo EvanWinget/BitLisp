@@ -143,11 +143,11 @@ line:
 
 ```
 $ bitlisp-compile '(program (X Y) (* X Y))'
-ff12ff02ff0580
+ff02ffff03ff07ffff01ff0880ffff01ff12ff02ff058080ff0180
 $ bitlisp-compile '(program (X Y) (* X Y))' | bitlisp-curry -a 6
-ff02ffff01ff12ff02ff0580ffff04ffff0106ff018080
+ff02ffff01ff02ffff03ff07ffff01ff0880ffff01ff12ff02ff058080ff0180ffff04ffff0106ff018080
 $ bitlisp-compile '(program (X Y) (* X Y))' | bitlisp-curry -a 6 -T
-d8dc6cb1396e4bccd408878df8f7a450c79ff646ee256665bff412077b5a1925
+aff79872c272d5219fc20a02d07e1885de6cd17ff74040ee0e75b378989961a7
 ```
 
 The same artifact in the REPL, run with the remaining argument and
@@ -156,19 +156,22 @@ split back apart:
 ```
 $ bitlisp
 bitlisp> curry (program (X Y) (* X Y)) 6
-(a (q 18 2 5) (c (q . 6) 1))
-bitlisp> eval (a (q 18 2 5) (c (q . 6) 1)) (7)
+(a (q 2 (i 7 (q 8) (q 18 2 5)) 1) (c (q . 6) 1))
+bitlisp> eval (a (q 2 (i 7 (q 8) (q 18 2 5)) 1) (c (q . 6) 1)) (7)
 42
-cost: 1326 of 11000000000
-bitlisp> uncurry (a (q 18 2 5) (c (q . 6) 1))
-program: (* 2 5)
+cost: 1587 of 11000000000
+bitlisp> uncurry (a (q 2 (i 7 (q 8) (q 18 2 5)) 1) (c (q . 6) 1))
+program: (a (i 7 (q 8) (q 18 2 5)) 1)
 value: 6
-bitlisp> treehash (a (q 18 2 5) (c (q . 6) 1))
-d8dc6cb1396e4bccd408878df8f7a450c79ff646ee256665bff412077b5a1925
+bitlisp> treehash (a (q 2 (i 7 (q 8) (q 18 2 5)) 1) (c (q . 6) 1))
+aff79872c272d5219fc20a02d07e1885de6cd17ff74040ee0e75b378989961a7
 bitlisp> exit
 ```
 
-The program compiles bare because it declares no functions, so the
-inner program reads back as `(* 2 5)`, multiply over the first two
-environment paths. The REPL treehash and the `-T` digest agree, one
-identity through every entry point.
+The program declares no functions, so the inner program reads back
+as its body `(* 2 5)`, multiply over the first two environment
+paths, spelled `(q 18 2 5)` behind the shape check its closed
+parameter list compiles to. Currying puts the fixed value in front
+of the solution, so the list's end, path 7, is the solution's end:
+`(7)` runs and `(7 8)` raises. The REPL treehash and the `-T`
+digest agree, one identity through every entry point.

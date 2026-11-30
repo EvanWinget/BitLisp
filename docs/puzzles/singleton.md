@@ -567,9 +567,9 @@ The mod hashes, pinned in `python/tests/test_singleton_puzzles.py`:
 
 ```
 $ bitlisp-compile -T puzzles/singleton/singleton.bl -I puzzles/lib -I puzzles/singleton
-15d44b7d58dfa717679dfdeb583bb42a749bf9188dc5d7661171fdf89e8c3714
+c25518d6c55d155a276735af6731283801da634a0119b9fc67bbec41eb237a3d
 $ bitlisp-compile -T puzzles/singleton/owner-inner.bl -I puzzles/lib -I puzzles/singleton
-40977e84db61eef5f52c9ac9b46dd2e2fbd6439674f50dd7a00ced5daf523bf0
+282dadfbe41ef3a9095ac19e4b4464700fbe637954c4261c25ae3bf610897abd
 ```
 
 A lineage's merkle root and scriptPubKey follow from the launcher's
@@ -581,14 +581,14 @@ $ bitlisp-compile puzzles/singleton/singleton.bl -I puzzles/lib -I puzzles/singl
 ```
 
 Measured on the test lifecycle: the curried wrapper serializes to
-3620 bytes, the first spend's solution to 551 bytes and a later
-generation's to 832, the two serialized transactions being most of
-it. Evaluation costs 166937 for the first spend and 244898 for a
+3642 bytes, the first spend's solution to 581 bytes and a later
+generation's to 862, the two serialized transactions being most of
+it. Evaluation costs 174428 for the first spend and 252389 for a
 later generation before the conditions charge, which add about 4.0
 million for the taptree assert, the signature assert, the seal,
 and the two output claims. Through the single-spend runner the
-first spend totals 4,167,737, a later generation 4,245,698, and
-the ending spend 4,262,797, each exactly 1,300,000 below the same
+first spend totals 4,175,228, a later generation 4,253,189, and
+the ending spend 4,270,288, each exactly 1,300,000 below the same
 spend under ASSERT_MY_TAPROOT, the derivation assert decision
 29 has since removed: the taptree assert reads the
 identity base consensus authenticated from the control block
