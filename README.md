@@ -40,10 +40,11 @@ read:
 | `puzzles/` | 600 | benchmark programs written in the authoring language |
 | `docs/` | 6,200 | the reasons: decision records, the evaluation, the plan. [docs/README.md](docs/README.md) indexes them |
 
-Every tracked file outside vendored material and vector data
-counts toward a line ceiling that `ci/lint/size_budget.py`
-enforces, so growth past a ceiling is an edit a reviewer sees.
-`python3 ci/lint/size_budget.py --report` prints current sizes.
+Every area has a target size set from how much a careful reviewer
+reads, and several are still above theirs. `ci/lint/size_budget.py`
+holds each area to a ceiling that only moves down until the target
+is met, and `python3 ci/lint/size_budget.py --report` prints where
+each stands.
 
 ## Running the suite
 
