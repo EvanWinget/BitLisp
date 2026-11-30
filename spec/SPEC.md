@@ -74,21 +74,11 @@ m)` with `tag` the ASCII bytes of the tag name, as the
 CREATE_OUTPUT_TAPROOT entry of CONDITIONS.md defines it, and `0x20`
 is the compact-size encoding of the 32-byte script length.
 
-A program is identified by its tree hash and by nothing else. The
-tree hash is a function of the program's node, and VM.md section 2
-gives every node exactly one serialization, so a program has one
-identity however it is written down. A curried program is one
-program: a leaf commits to the curried program's tree hash, fixed
-values included, and the uncurried program has no separate
-standing in the commitment.
-
 ### 2.3 The tree
 
-A BitLisp leaf is an ordinary BIP341 leaf. A script tree holds any
-number of leaves in any arrangement BIP341 admits, BitLisp leaves
-and leaves of other versions alike, and a spend reveals exactly one
-leaf. Two BitLisp leaves of one tree are two independently
-spendable programs of the same output.
+A BitLisp leaf is an ordinary BIP341 leaf: a script tree holds any
+number of them in any arrangement BIP341 admits, beside leaves of
+other versions.
 
 A BitLisp spend's execution identity, the triple VALIDATION.md's
 transaction view carries, is read from the control block `c` of
@@ -105,18 +95,11 @@ reads it:
   `tagged_hash("TapBranch", e_j || k_j)` otherwise. `merkleRoot` is
   `k_m`.
 
-When `m` is 0 the merkle root is the tapleaf hash itself, so a
-BitLisp spend's `merkleRoot` is never empty: the empty root the
-CREATE_OUTPUT_TAPROOT entry admits names an output with no script
-tree, which has no leaf to execute.
-
 Base consensus accepts the spend only when the spent scriptPubKey
 is `0x51 0x20` followed by the x coordinate of `P + t*G`, where `P`
 is the point with x coordinate `internalKey` and even y, `t` is
 `tagged_hash("TapTweak", internalKey || merkleRoot)`, and the low
-bit of `c[0]` equals the parity of that point's y coordinate. This
-document takes the triple as authenticated by that check and
-derives nothing further from it.
+bit of `c[0]` equals the parity of that point's y coordinate.
 
 ### 2.4 Digest domains
 
@@ -241,14 +224,10 @@ VALIDATION.md rule 5. The input then enters the transaction view
 carrying its condition list and its execution identity, and
 VALIDATION.md's rules run over the assembled transaction.
 
-Two programs follow from these rules and are named so they are
-pinned. The program that is the atom `1` returns its solution, so
-a leaf committing to it accepts any condition list the spender
-supplies: the anyone-can-spend leaf. The program nil returns nil
-whatever the solution, the empty condition list, which
-CONDITIONS.md accepts and which constrains nothing, so a leaf
-committing to nil is spendable by anyone too, its spend
-contributing no condition to the transaction.
+Two programs are named. The atom `1` returns its solution, so its
+leaf accepts any condition list the spender supplies: the
+anyone-can-spend leaf. Nil returns nil whatever the solution, the
+empty condition list.
 
 ### 3.4 The annex
 
@@ -268,10 +247,6 @@ otherwise. No rule reads the annex's content.
 - An `ASSERT_MY_ANNEX` on an input without an annex, or whose
   annex hashes to a different value, is unsatisfied,
   `unsatisfied_annex_assert`, the CONDITIONS.md entry.
-
-Together the two rules make an input's annex committed data the
-spender chose: no third party can attach, remove, or alter one
-without invalidating the spend.
 
 ## 4. Validation pipeline
 
