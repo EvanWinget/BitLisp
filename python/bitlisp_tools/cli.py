@@ -266,90 +266,40 @@ Usage:
 # key is this point has no key path anyone can use.
 _NUMS_POINT = "50929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0"
 
-
-def _hex32(text, what):
-    try:
-        value = bytes.fromhex(text)
-    except ValueError:
-        raise ValueError(f"{what} is not hex: {text!r}") from None
-    if len(value) != 32:
-        raise ValueError(f"{what} must be 32 bytes, got {len(value)}")
-    return value
-
-
-def _optional_hex(text, what):
-    """The bytes of a hex flag, or None when the flag is absent."""
-    if text is None:
-        return None
-    try:
-        return bytes.fromhex(text)
-    except ValueError:
-        raise ValueError(f"{what} is not hex: {text!r}") from None
+# What every command reports as unusable input and never as a spend
+# verdict. ValueError covers hex that does not decode and the
+# UnicodeDecodeError of a file or stream that is not UTF-8.
+UNUSABLE_INPUT = (
+    CompileError,
+    ContextError,
+    ParseError,
+    OSError,
+    RecursionError,
+    ValueError,
+)
 
 
-def commit_main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp-commit",
-        description=_COMMIT_DOC,
+def _parser(prog, description):
+    return argparse.ArgumentParser(
+        prog=prog,
+        description=description,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+
+
+def _input_argument(parser, name, what):
     parser.add_argument(
-        "program",
-        nargs="?",
-        help="file path, or the literal program (default stdin)",
+        name, nargs="?", help=f"file path, or the literal {what} (default stdin)"
     )
+
+
+def _tree_hash_flag(parser, usual):
     parser.add_argument(
-        "--hex", action="store_true", help="read the program as serialized hex"
+        "-T",
+        "--tree-hash",
+        action="store_true",
+        help=f"print the program's tree hash instead of {usual}",
     )
-    parser.add_argument(
-        "-k",
-        "--internal-key",
-        default=_NUMS_POINT,
-        metavar="HEX",
-        help="the 32-byte x-only internal key (default the BIP341 NUMS point)",
-    )
-    parser.add_argument(
-        "-s",
-        "--sibling",
-        action="append",
-        default=[],
-        metavar="HEX",
-        help="a 32-byte merkle path element, repeatable, leaf upward",
-    )
-    args = parser.parse_args(argv)
-    try:
-        program = _node(_input_text(args.program), args.hex)
-        internal_key = _hex32(args.internal_key, "internal key")
-        if len(args.sibling) > MERKLE_PATH_MAX_DEPTH:
-            raise ValueError(
-                f"a merkle path holds at most {MERKLE_PATH_MAX_DEPTH} siblings, "
-                f"got {len(args.sibling)}"
-            )
-        path = b"".join(_hex32(sibling, "sibling") for sibling in args.sibling)
-        leaf_script = tree_hash(program)
-        tapleaf = tapleaf_hash(BITLISP_LEAF_VERSION, leaf_script)
-        root = merkle_root(tapleaf, path)
-        control_block = ControlBlock.build(internal_key, leaf_script, path)
-        if control_block is None:
-            raise ValueError("the internal key does not lift to a curve point")
-    except BitLispError as exc:
-        print(f"error: {exc.code}: {exc}", file=sys.stderr)
-        return 2
-    except (ParseError, OSError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    lines = (
-        ("leaf script", leaf_script),
-        ("tapleaf", tapleaf),
-        ("merkle root", root),
-        ("internal key", internal_key),
-        ("control block", control_block.serialize()),
-        ("scriptPubKey", taproot_script_pubkey(internal_key, root)),
-    )
-    with _pipe_shield():
-        for label, value in lines:
-            print(f"{label + ':':<15}{value.hex()}")
-    return 0
 
 
 def _path_or_code(arg):
@@ -367,7 +317,7 @@ def _path_or_code(arg):
 
 def _input_text(arg):
     """The named file or the literal, or stdin when the argument
-    is omitted, one reading shared by every one-shot main."""
+    is omitted."""
     if arg is None:
         return sys.stdin.read()
     return _path_or_code(arg)
@@ -377,13 +327,18 @@ def _node(source, as_hex):
     return deserialize(bytes.fromhex(source.strip())) if as_hex else assemble(source)
 
 
-def _tree_hash_flag(parser, usual):
-    parser.add_argument(
-        "-T",
-        "--tree-hash",
-        action="store_true",
-        help=f"print the program's tree hash instead of {usual}",
-    )
+def _hex_flag(text, what, size=None):
+    """The bytes of a hex flag, of exactly size bytes when one is
+    given, or None when the flag is absent."""
+    if text is None:
+        return None
+    try:
+        value = bytes.fromhex(text)
+    except ValueError:
+        raise ValueError(f"{what} is not hex: {text!r}") from None
+    if size is not None and len(value) != size:
+        raise ValueError(f"{what} must be {size} bytes, got {len(value)}")
+    return value
 
 
 @contextlib.contextmanager
@@ -404,12 +359,29 @@ def _pipe_shield():
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
+def _report(produce, verdict=False):
+    """Prints the lines produce returns and gives the command's exit
+    status: 0, or 2 with an error line when the input is unusable.
+    A consensus rejection is a spend verdict, exit status 1, only
+    where verdict is set. A converter issues no verdict, so there
+    the rejection is unusable input that keeps its error code."""
+    try:
+        lines = produce()
+    except BitLispError as exc:
+        prefix = "invalid" if verdict else "error"
+        print(f"{prefix}: {exc.code}: {exc}", file=sys.stderr)
+        return 1 if verdict else 2
+    except UNUSABLE_INPUT as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    with _pipe_shield():
+        for line in lines:
+            print(line)
+    return 0
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp-run",
-        description=_RUN_DOC,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
+    parser = _parser("bitlisp-run", _RUN_DOC)
     parser.add_argument("program", help="file path, or the literal program")
     parser.add_argument(
         "solution",
@@ -457,95 +429,49 @@ def main(argv=None):
     else:
         solution_source = "80" if args.hex else "()"
 
-    try:
+    def lines():
         program = _node(_path_or_code(args.program), args.hex)
         solution = _node(solution_source, args.hex)
         with open(args.context) as handle:
             tx = load_context(json.load(handle))
-        control_block = _optional_hex(args.control_block, "control block")
-        annex = _optional_hex(args.annex, "annex")
-        lines = report_spend(
+        control_block = _hex_flag(args.control_block, "control block")
+        annex = _hex_flag(args.annex, "annex")
+        return report_spend(
             program, solution, tx, args.input, args.max_cost, control_block, annex
         )
-    except BitLispError as exc:
-        print(f"invalid: {exc.code}: {exc}", file=sys.stderr)
-        return 1
-    except (ContextError, ParseError, OSError, RecursionError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    with _pipe_shield():
-        for line in lines:
-            print(line)
-    return 0
+
+    return _report(lines, verdict=True)
 
 
 def asm_main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp-asm",
-        description=_ASM_DOC,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument(
-        "program",
-        nargs="?",
-        help="file path, or the literal text (default stdin)",
-    )
+    parser = _parser("bitlisp-asm", _ASM_DOC)
+    _input_argument(parser, "program", "text")
     _tree_hash_flag(parser, "the hex")
     args = parser.parse_args(argv)
-    try:
+
+    def lines():
         node = assemble(_input_text(args.program))
-        line = tree_hash(node).hex() if args.tree_hash else serialize(node).hex()
-    except BitLispError as exc:
-        print(f"error: {exc.code}: {exc}", file=sys.stderr)
-        return 2
-    except (ParseError, OSError, ValueError) as exc:
-        # ValueError covers a UnicodeDecodeError from reading a
-        # non-UTF-8 file or stream.
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    with _pipe_shield():
-        print(line)
-    return 0
+        return [tree_hash(node).hex() if args.tree_hash else serialize(node).hex()]
+
+    return _report(lines)
 
 
 def disasm_main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp-disasm",
-        description=_DISASM_DOC,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument(
-        "bytecode",
-        nargs="?",
-        help="file path, or the literal hex (default stdin)",
-    )
+    parser = _parser("bitlisp-disasm", _DISASM_DOC)
+    _input_argument(parser, "bytecode", "hex")
     _tree_hash_flag(parser, "the text")
     args = parser.parse_args(argv)
-    try:
+
+    def lines():
         node = _node(_input_text(args.bytecode), True)
-        line = tree_hash(node).hex() if args.tree_hash else disassemble(node)
-    except BitLispError as exc:
-        print(f"error: {exc.code}: {exc}", file=sys.stderr)
-        return 2
-    except (OSError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    with _pipe_shield():
-        print(line)
-    return 0
+        return [tree_hash(node).hex() if args.tree_hash else disassemble(node)]
+
+    return _report(lines)
 
 
 def compile_main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp-compile",
-        description=_COMPILE_DOC,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument(
-        "source",
-        nargs="?",
-        help="file path, or the literal source text (default stdin)",
-    )
+    parser = _parser("bitlisp-compile", _COMPILE_DOC)
+    _input_argument(parser, "source", "source text")
     parser.add_argument(
         "--symbols",
         metavar="PATH",
@@ -562,37 +488,22 @@ def compile_main(argv=None):
     )
     _tree_hash_flag(parser, "the hex")
     args = parser.parse_args(argv)
-    try:
+
+    def lines():
         program, table = compile_program(_input_text(args.source), tuple(args.include))
         line = tree_hash(program).hex() if args.tree_hash else serialize(program).hex()
         if args.symbols is not None:
             with open(args.symbols, "w") as handle:
                 json.dump(symbols_to_json(table), handle)
                 handle.write("\n")
-    except BitLispError as exc:
-        # A converter issues no spend verdict, so even a pinned code
-        # reports as unusable input.
-        print(f"error: {exc.code}: {exc}", file=sys.stderr)
-        return 2
-    except (CompileError, ParseError, OSError, RecursionError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    with _pipe_shield():
-        print(line)
-    return 0
+        return [line]
+
+    return _report(lines)
 
 
 def curry_main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp-curry",
-        description=_CURRY_DOC,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument(
-        "program",
-        nargs="?",
-        help="file path, or the literal hex (default stdin)",
-    )
+    parser = _parser("bitlisp-curry", _CURRY_DOC)
+    _input_argument(parser, "program", "hex")
     parser.add_argument(
         "-a",
         "--arg",
@@ -603,50 +514,80 @@ def curry_main(argv=None):
     )
     _tree_hash_flag(parser, "the hex")
     args = parser.parse_args(argv)
-    try:
+
+    def lines():
         program = _node(_input_text(args.program), True)
         curried = curry(program, [assemble(value) for value in args.arg])
-        line = tree_hash(curried).hex() if args.tree_hash else serialize(curried).hex()
-    except BitLispError as exc:
-        print(f"error: {exc.code}: {exc}", file=sys.stderr)
-        return 2
-    except (ParseError, OSError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    with _pipe_shield():
-        print(line)
-    return 0
+        return [
+            tree_hash(curried).hex() if args.tree_hash else serialize(curried).hex()
+        ]
+
+    return _report(lines)
 
 
 def uncurry_main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp-uncurry",
-        description=_UNCURRY_DOC,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    parser.add_argument(
-        "bytecode",
-        nargs="?",
-        help="file path, or the literal hex (default stdin)",
-    )
+    parser = _parser("bitlisp-uncurry", _UNCURRY_DOC)
+    _input_argument(parser, "bytecode", "hex")
     args = parser.parse_args(argv)
-    try:
+
+    def lines():
         program, values = uncurry(_node(_input_text(args.bytecode), True))
         if values is None:
-            print("error: not a curried program", file=sys.stderr)
-            return 2
-        lines = [serialize(program).hex()]
-        lines.extend(disassemble(value) for value in values)
-    except BitLispError as exc:
-        print(f"error: {exc.code}: {exc}", file=sys.stderr)
-        return 2
-    except (OSError, ValueError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-    with _pipe_shield():
-        for line in lines:
-            print(line)
-    return 0
+            raise ValueError("not a curried program")
+        return [serialize(program).hex(), *(disassemble(value) for value in values)]
+
+    return _report(lines)
+
+
+def commit_main(argv=None):
+    parser = _parser("bitlisp-commit", _COMMIT_DOC)
+    _input_argument(parser, "program", "program")
+    parser.add_argument(
+        "--hex", action="store_true", help="read the program as serialized hex"
+    )
+    parser.add_argument(
+        "-k",
+        "--internal-key",
+        default=_NUMS_POINT,
+        metavar="HEX",
+        help="the 32-byte x-only internal key (default the BIP341 NUMS point)",
+    )
+    parser.add_argument(
+        "-s",
+        "--sibling",
+        action="append",
+        default=[],
+        metavar="HEX",
+        help="a 32-byte merkle path element, repeatable, leaf upward",
+    )
+    args = parser.parse_args(argv)
+
+    def lines():
+        program = _node(_input_text(args.program), args.hex)
+        internal_key = _hex_flag(args.internal_key, "internal key", 32)
+        if len(args.sibling) > MERKLE_PATH_MAX_DEPTH:
+            raise ValueError(
+                f"a merkle path holds at most {MERKLE_PATH_MAX_DEPTH} siblings, "
+                f"got {len(args.sibling)}"
+            )
+        path = b"".join(_hex_flag(sibling, "sibling", 32) for sibling in args.sibling)
+        leaf_script = tree_hash(program)
+        tapleaf = tapleaf_hash(BITLISP_LEAF_VERSION, leaf_script)
+        root = merkle_root(tapleaf, path)
+        control_block = ControlBlock.build(internal_key, leaf_script, path)
+        if control_block is None:
+            raise ValueError("the internal key does not lift to a curve point")
+        rows = (
+            ("leaf script", leaf_script),
+            ("tapleaf", tapleaf),
+            ("merkle root", root),
+            ("internal key", internal_key),
+            ("control block", control_block.serialize()),
+            ("scriptPubKey", taproot_script_pubkey(internal_key, root)),
+        )
+        return [f"{label + ':':<15}{value.hex()}" for label, value in rows]
+
+    return _report(lines)
 
 
 if __name__ == "__main__":
