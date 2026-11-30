@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
-"""Holds each area of the repository to a line ceiling.
+"""Holds each area of the repository to a size a reviewer can read.
 
-The project is meant to be read whole, so growth is a decision and
-never drift. Every tracked file counts toward a ceiling except
-vendored third-party material and vector data: a file matching no
-named area lands in the last one, so a new directory or file type
-cannot slip past. An area over its ceiling fails: the change either
-gets smaller or raises the ceiling in the same commit, where a
-reviewer sees it. An area SLACK lines or more under its ceiling
-fails too, so a change that shrinks an area lowers the ceiling and
-the saving cannot be spent silently later.
+Each area has a target and a ceiling, in lines. The target is what
+the area should be. The core's is set from what a reviewer is asked
+to give: three days to read everything needed to judge the
+proposal, the specification and the reference implementation, at
+300 lines an hour of careful reading and five hours a day, 4,500
+lines. That sits between what Bitcoin Core has merged for a script
+language (Miniscript, about 3,100 lines) and what its reviewers
+have called too much (a 41,000-line diff). The compiler's is two
+sittings of 400 lines. The other targets are provisional. The
+ceiling is where an area stands while it is brought down to its
+target, and only ever moves down.
+
+Every tracked file counts except vendored third-party material and
+vector data: a file matching no named area lands in the last one,
+so a new directory or file type cannot slip past. An area over its
+ceiling fails, so nothing grows unnoticed. An area SLACK lines or
+more under its ceiling fails too, so a change that shrinks an area
+lowers the ceiling and the saving cannot be spent later.
 
 Run with --report to print the table, the form a pull request
 description quotes.
@@ -21,20 +30,19 @@ import sys
 
 SLACK = 100
 
-# (area, git pathspecs, ceiling). The first two rows are everything
-# a reader must hold to judge the proposal. The compiler is counted
-# again inside the authoring tools, a ceiling of its own.
+# (area, git pathspecs, target, ceiling). The core is everything a
+# reader must hold to judge the proposal. The compiler is counted
+# again inside the authoring tools, with its own limits.
 BUDGETS = (
-    ("specification", ("spec/*.md",), 2900),
-    ("reference implementation", ("python/bitlisp/*.py",), 3300),
-    ("authoring tools", ("python/bitlisp_tools/*.py",), 3900),
-    ("the compiler alone", ("python/bitlisp_tools/compiler.py",), 1300),
-    ("puzzles", ("puzzles/*",), 700),
-    ("tests", ("python/tests/*.py",), 10400),
-    ("harnesses", ("tools/*.py", "ci/lint/*.py"), 3050),
-    ("documents", ("*.md", ":!spec/*"), 6750),
+    ("core: spec and reference", ("spec/*.md", "python/bitlisp/*.py"), 4500, 6150),
+    ("authoring tools", ("python/bitlisp_tools/*.py",), 3000, 3900),
+    ("the compiler alone", ("python/bitlisp_tools/compiler.py",), 800, 1300),
+    ("puzzles", ("puzzles/*",), 700, 700),
+    ("tests", ("python/tests/*.py",), 8000, 10400),
+    ("harnesses", ("tools/*.py", "ci/lint/*.py"), 2250, 3050),
+    ("documents", ("*.md", ":!spec/*"), 5000, 6750),
 )
-EVERYTHING_ELSE = ("everything else", 400)
+EVERYTHING_ELSE = ("everything else", 400, 400)
 UNCOUNTED = ("tools/oracle/bitcoincore/*", "vectors/upstream/*", "vectors/*.json")
 
 
@@ -71,24 +79,27 @@ def main():
     uncounted = tracked(root, UNCOUNTED)
     rest = tracked(root, ()) - uncounted
     rows = []
-    for area, pathspecs, ceiling in BUDGETS:
+    for area, pathspecs, target, ceiling in BUDGETS:
         names = tracked(root, pathspecs) - uncounted
         rest -= names
-        rows.append((area, lines(root, names), ceiling))
-    rows.append((EVERYTHING_ELSE[0], lines(root, rest), EVERYTHING_ELSE[1]))
+        rows.append((area, lines(root, names), target, ceiling))
+    area, target, ceiling = EVERYTHING_ELSE
+    rows.append((area, lines(root, rest), target, ceiling))
 
     report = "--report" in sys.argv[1:]
     failed = False
-    for area, count, ceiling in rows:
+    for area, count, target, ceiling in rows:
         if count > ceiling:
-            verdict = f"over by {count - ceiling}: shrink it or raise the ceiling"
+            verdict = f"over its ceiling of {ceiling}: shrink it"
         elif ceiling - count >= SLACK:
-            verdict = f"under by {ceiling - count}: lower the ceiling"
+            verdict = f"{ceiling - count} under its ceiling of {ceiling}: lower it"
         else:
             verdict = ""
         failed = failed or bool(verdict)
         if report or verdict:
-            print(f"{area:<26}{count:>7} of {ceiling:>6}  {verdict}".rstrip())
+            to_go = f"{count - target} to go" if count > target else "met"
+            line = f"{area:<26}{count:>6}  target {target:>5}  {to_go:<11}"
+            print(f"{line}{verdict}".rstrip())
     return 1 if failed else 0
 
 
