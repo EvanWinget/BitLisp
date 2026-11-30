@@ -632,11 +632,15 @@ class BitLispShell(cmd.Cmd):
         return True
 
 
-def _command_summary():
-    """Every command's help text, in the order the shell defines the
-    commands: the list bitlisp --help prints, drawn from the same
-    docstrings the help command reads."""
-    return "\n".join(
+def _description():
+    """What bitlisp --help prints above its flags: this module's
+    description, then every command's help text in the order the
+    shell defines the commands, drawn from the same docstrings the
+    help command reads. None where Python runs with docstrings
+    stripped."""
+    if __doc__ is None:
+        return None
+    commands = "\n".join(
         textwrap.fill(
             " ".join(method.__doc__.split()),
             initial_indent="  ",
@@ -644,6 +648,10 @@ def _command_summary():
         )
         for name, method in vars(BitLispShell).items()
         if name.startswith("do_") and method.__doc__
+    )
+    return (
+        f"{__doc__}\nCommands, each described at the prompt by help <command>:\n\n"
+        f"{commands}"
     )
 
 
@@ -672,11 +680,7 @@ def _history():
 
 
 def main(argv=None):
-    parser = command_parser(
-        "bitlisp",
-        f"{__doc__}\nCommands, each described at the prompt by help <command>:\n\n"
-        f"{_command_summary()}",
-    )
+    parser = command_parser("bitlisp", _description())
     parser.add_argument(
         "context",
         nargs="?",
