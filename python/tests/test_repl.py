@@ -12,9 +12,16 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-from bitlisp_tools import repl  # noqa: E402
+from bitlisp.commitment import (  # noqa: E402
+    BITLISP_LEAF_VERSION,
+    ControlBlock,
+    tapleaf_hash,
+    taproot_script_pubkey,
+    tree_hash,
+)
+from bitlisp_tools import assemble, repl  # noqa: E402
 from bitlisp_tools.repl import BitLispShell  # noqa: E402
-from support import filler_identity_json  # noqa: E402
+from support import NUMS, filler_identity_json  # noqa: E402
 
 BUDGET = 11_000_000_000
 
@@ -244,6 +251,102 @@ def test_spend_valid(shell, ctx_file, capsys):
         "RESERVE_FEE reserve=400\n"
         f"valid: 2 condition(s), cost 1350220 of {BUDGET}\n"
     )
+
+
+@pytest.fixture
+def committed(tmp_path):
+    """The control block hex of a spend of CLAIM_PROGRAM and the path
+    of a context spending the output that commits to it alone under
+    the nothing-up-my-sleeve key."""
+    leaf_script = tree_hash(assemble(CLAIM_PROGRAM))
+    root = tapleaf_hash(BITLISP_LEAF_VERSION, leaf_script)
+    obj = {
+        "version": 2,
+        "locktime": 0,
+        "inputs": [
+            {
+                "txid": "11" * 32,
+                "index": 0,
+                "script_pubkey": taproot_script_pubkey(NUMS, root).hex(),
+                "amount": 1000,
+            }
+        ],
+        "outputs": [{"script_pubkey": SPK_P2WPKH, "amount": 600}],
+    }
+    path = tmp_path / "committed.json"
+    path.write_text(json.dumps(obj))
+    return ControlBlock.build(NUMS, leaf_script).serialize().hex(), str(path)
+
+
+def test_controlblock_show_set_clear(shell, capsys):
+    shell.onecmd("controlblock")
+    assert capsys.readouterr().out == "controlblock: off\n"
+    shell.onecmd("controlblock d0" + "22" * 32)
+    assert capsys.readouterr().out == "controlblock: d0" + "22" * 32 + "\n"
+    shell.onecmd("controlblock zz")
+    assert capsys.readouterr().out.startswith("error: ")
+    shell.onecmd("controlblock")
+    assert capsys.readouterr().out == "controlblock: d0" + "22" * 32 + "\n"
+    shell.onecmd("controlblock off")
+    assert capsys.readouterr().out == "controlblock: off\n"
+
+
+def test_annex_show_set_clear(shell, capsys):
+    shell.onecmd("annex 5001")
+    assert capsys.readouterr().out == "annex: 5001\n"
+    shell.onecmd("annex off")
+    assert capsys.readouterr().out == "annex: off\n"
+
+
+def test_spend_under_a_control_block(shell, committed, capsys):
+    block, path = committed
+    shell.onecmd(f"tx {path}")
+    shell.onecmd(f"controlblock {block}")
+    capsys.readouterr()
+    shell.onecmd(f"spend {CLAIM_PROGRAM}")
+    assert capsys.readouterr().out == (
+        f"CREATE_OUTPUT script_pubkey=0x{SPK_P2WPKH} amount=600\n"
+        "RESERVE_FEE reserve=400\n"
+        "witness: 114 bytes\n"
+        f"valid: 2 condition(s), cost 1350220 of {BUDGET}\n"
+    )
+    # Another program is not what the output commits to, and an
+    # annex the program never asserts invalidates the spend.
+    shell.onecmd("spend (q)")
+    assert capsys.readouterr().out.startswith("error: not a spend of input 0: ")
+    shell.onecmd("annex 50")
+    capsys.readouterr()
+    shell.onecmd(f"spend {CLAIM_PROGRAM}")
+    assert capsys.readouterr().out.startswith("invalid: unasserted_annex: ")
+
+
+def test_spend_without_a_control_block_needs_a_stated_identity(
+    shell, committed, capsys
+):
+    _, path = committed
+    shell.onecmd(f"tx {path}")
+    capsys.readouterr()
+    shell.onecmd(f"spend {CLAIM_PROGRAM}")
+    assert capsys.readouterr().out.startswith(
+        "error: input 0 must carry tapleaf, merkle_root, and internal_key"
+    )
+
+
+def test_selecting_an_input_clears_the_witness_settings(shell, committed, capsys):
+    block, path = committed
+    shell.onecmd(f"tx {path}")
+    shell.onecmd(f"controlblock {block}")
+    shell.onecmd("annex 50")
+    shell.onecmd("input 0")
+    capsys.readouterr()
+    shell.onecmd("controlblock")
+    shell.onecmd("annex")
+    assert capsys.readouterr().out == "controlblock: off\nannex: off\n"
+    shell.onecmd(f"controlblock {block}")
+    shell.onecmd(f"tx {path}")
+    capsys.readouterr()
+    shell.onecmd("controlblock")
+    assert capsys.readouterr().out == "controlblock: off\n"
 
 
 def test_spend_without_context(shell, capsys):

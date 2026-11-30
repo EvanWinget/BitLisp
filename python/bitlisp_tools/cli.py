@@ -39,8 +39,7 @@ from .runner import (
     DEFAULT_MAX_COST,
     ContextError,
     load_context,
-    render_condition,
-    run_spend,
+    report_spend,
 )
 
 _RUN_DOC = """Run one BitLisp spend and report the verdict.
@@ -49,6 +48,17 @@ Takes a program, an optional solution, and a transaction context,
 runs evaluation, condition parsing, and full validation as one
 chain, and prints each emitted condition, the verdict, and the
 cost, or the error that stopped the chain.
+
+A spend runs in one of two forms. Without --control-block the
+selected input's identity is taken as the context states it, which
+suits a program not yet committed to any output. With it the spend
+runs as a validator would run it: the witness is assembled from the
+solution, the program, the program's tree hash as the leaf script,
+the control block, and the --annex when given, and it must be a
+spend of the selected input's scriptPubKey. bitlisp-commit prints
+the control block and the scriptPubKey that go together. This form
+also prints the witness's size in bytes, each of which weighs one
+weight unit.
 
 The program and solution arguments name a file when one exists at
 that path and read as literal text otherwise. A file that exists
@@ -73,22 +83,27 @@ transaction object:
 
 --input selects which input the program spends, the first by
 default. That input must not carry a conditions field, because the
-runner computes its conditions, and must carry tapleaf,
-merkle_root, and internal_key, the executing input's identity. Any
-other input carrying a conditions field is a BitLisp input whose
+runner computes its conditions. Without --control-block it must
+carry tapleaf, merkle_root, and internal_key, the executing input's
+identity. With --control-block it must carry none of them and no
+annex_hash, because the witness is where they come from. Any other
+input carrying a conditions field is a BitLisp input whose
 evaluation result is taken as given, and the model requires the
-same identity triple on it. annex_hash is the sha_annex digest of
-the annex an input's witness carries, omitted when it carries none.
+identity triple on it. annex_hash is the sha_annex digest of the
+annex an input's witness carries, omitted when it carries none.
 
 Exit status 0 when the spend is valid, 1 when it is invalid with
 the error line pinning the consensus code, 2 for unusable input: a
-program that does not parse, hex that does not decode, or a context
-file that does not match the shape above.
+program that does not parse, hex that does not decode, a context
+file that does not match the shape above, or a control block that
+is not a spend of the selected input's scriptPubKey for this
+program.
 
 Usage:
     bitlisp-run "(q (1 0x0014<hex> 600))" tx.json
     bitlisp-run puzzle.bl solution.bl tx.json --input 1
     bitlisp-run --hex ff01<hex> 80 tx.json
+    bitlisp-run puzzle.bl solution.bl tx.json --control-block d0<hex>
 """
 
 _ASM_DOC = """Assemble a text s-expression to serialized bytecode hex.
@@ -262,6 +277,16 @@ def _hex32(text, what):
     return value
 
 
+def _optional_hex(text, what):
+    """The bytes of a hex flag, or None when the flag is absent."""
+    if text is None:
+        return None
+    try:
+        return bytes.fromhex(text)
+    except ValueError:
+        raise ValueError(f"{what} is not hex: {text!r}") from None
+
+
 def commit_main(argv=None):
     parser = argparse.ArgumentParser(
         prog="bitlisp-commit",
@@ -411,6 +436,17 @@ def main(argv=None):
         metavar="N",
         help="inclusive cost budget for evaluation and condition parsing",
     )
+    parser.add_argument(
+        "-c",
+        "--control-block",
+        metavar="HEX",
+        help="run the spend as a witness under this control block",
+    )
+    parser.add_argument(
+        "--annex",
+        metavar="HEX",
+        help="the annex the witness carries, with --control-block",
+    )
     args = parser.parse_args(argv)
 
     # An omitted or empty solution takes the nil default directly,
@@ -426,7 +462,11 @@ def main(argv=None):
         solution = _node(solution_source, args.hex)
         with open(args.context) as handle:
             tx = load_context(json.load(handle))
-        cost, conditions = run_spend(program, solution, tx, args.input, args.max_cost)
+        control_block = _optional_hex(args.control_block, "control block")
+        annex = _optional_hex(args.annex, "annex")
+        lines = report_spend(
+            program, solution, tx, args.input, args.max_cost, control_block, annex
+        )
     except BitLispError as exc:
         print(f"invalid: {exc.code}: {exc}", file=sys.stderr)
         return 1
@@ -434,9 +474,8 @@ def main(argv=None):
         print(f"error: {exc}", file=sys.stderr)
         return 2
     with _pipe_shield():
-        for condition in conditions:
-            print(render_condition(condition))
-        print(f"valid: {len(conditions)} condition(s), cost {cost} of {args.max_cost}")
+        for line in lines:
+            print(line)
     return 0
 
 

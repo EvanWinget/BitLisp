@@ -59,7 +59,9 @@ The editable install adds eight console scripts:
 
 `bitlisp-run` reports the verdict, the emitted conditions, and the
 cost for one spend, exiting 0 on a valid spend, 1 on an invalid
-one, and 2 on input that could not be used. `bitlisp-commit` prints
+one, and 2 on input that could not be used. Under `--control-block`
+it runs the spend as a witness, checking the program against the
+spent scriptPubKey as a validator would. `bitlisp-commit` prints
 what an output committing to a program commits to, and the control
 block a spend of it carries. The converters read
 stdin when no argument is given and compose in pipes. The REPL

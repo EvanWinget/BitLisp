@@ -352,8 +352,11 @@ Three choices made there, none a change to the scheme:
   the view's invariant must hold for them too. It lives with the
   per-input stages, and transaction validation imports it, so the
   dependency runs from the later stage to the earlier one.
-- The witness form of `bitlisp-run` and the REPL is deferred to
-  unit 9's first PR, where the vault is the first consumer.
+- The witness form of `bitlisp-run` and the REPL was deferred to
+  unit 9, where the vault is the first consumer. Landed there: a
+  spend names a control block and the runner assembles the witness
+  and runs every per-input stage, the view form staying as the
+  default for a program not yet committed anywhere.
 
 Writing the vectors found spec section 3.3 wrong about the nil
 program (its empty condition list is valid under CONDITIONS.md and
