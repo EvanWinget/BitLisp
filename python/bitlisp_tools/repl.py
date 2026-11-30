@@ -1,23 +1,8 @@
 """The interactive REPL with the stepping debugger.
 
-Evaluation:
-    eval <program> [<solution>]    run on the reference VM
+A line is a command, or one of these:
+
     (<program>)                    a bare s-expression runs as eval
-    spend <program> [<solution>]   the full spend pipeline against
-                                   the loaded transaction context
-    asm <sexpr>                    serialized bytecode hex for text
-    disasm <hex>                   text for serialized bytecode hex
-
-Transaction context:
-    tx [<path>]                    load a JSON context, or show it
-    input <n>                      select the input being spent
-    controlblock [<hex> | off]     show, set, or clear the control
-                                   block spend runs under
-    annex [<hex> | off]            show, set, or clear the annex the
-                                   witness carries
-    maxcost [<n>]                  show or set the cost budget
-
-Definitions:
     (defun <name> <params> <body>)
                                    define a named function
     (defun-inline <name> <params> <body>)
@@ -26,37 +11,11 @@ Definitions:
                                    evaluated at declaration
     (include "<file>")             splice a declaration file from
                                    the include search path
-    def <name> <sexpr>             bind a name to a parsed node
-    undef <name>                   remove a definition or binding
-    defs                           list definitions and bindings
-    compile <expr>                 show an expression's compiled tree
-    sym <path>                     load a bitlisp-compile symbol file
+    ; <text>                       a comment
 
-Currying and identity:
-    curry <program> <value> ...    fix the values into the program,
-                                   printing the curried program
-    uncurry <program>              split a curried program back into
-                                   program and fixed values
-    treehash <program>             the program's tree hash
-
-Debugger:
-    debug <program> [<solution>]   open a stepping session
-    step                           execute one task, show the stacks
-    next                           step over: the pending task's
-                                   whole subtree
-    cont                           continue: run to the result
-    trace                          run to the result showing every
-                                   step
-    abort                          discard the session
-
-Session:
-    source <path>                  run commands from a file
-    help [<command>]               this table, or one command
-    exit, quit, EOF                leave
-
-Lines starting with ; are comments. Definitions substitute only
-where a bare symbol would otherwise be unknown, so a binding can
-never change the meaning of text that already parses.
+Definitions substitute only where a bare symbol would otherwise be
+unknown, so a binding can never change the meaning of text that
+already parses.
 
 The same rule shapes the compiler surface: eval, spend, and debug
 read their text as raw VM syntax first, and only text the reader
@@ -71,6 +30,7 @@ import json
 import os
 import re
 import sys
+import textwrap
 
 from bitlisp import BitLispError, deserialize, run, serialize
 from bitlisp.sexp import NIL, is_pair
@@ -682,6 +642,21 @@ class BitLispShell(cmd.Cmd):
         return True
 
 
+def _command_summary():
+    """Every command's help text, in the order the shell defines the
+    commands: the list bitlisp --help prints, drawn from the same
+    docstrings the help command reads."""
+    return "\n".join(
+        textwrap.fill(
+            " ".join(method.__doc__.split()),
+            initial_indent="  ",
+            subsequent_indent="      ",
+        )
+        for name, method in vars(BitLispShell).items()
+        if name.startswith("do_") and method.__doc__
+    )
+
+
 def _wire_history():
     """Loads readline history, returning the path to save on exit,
     or None when readline is unavailable."""
@@ -712,7 +687,11 @@ def _save_history(path):
 
 
 def main(argv=None):
-    parser = command_parser("bitlisp", __doc__)
+    parser = command_parser(
+        "bitlisp",
+        f"{__doc__}\nCommands, each described at the prompt by help <command>:\n\n"
+        f"{_command_summary()}",
+    )
     parser.add_argument(
         "context",
         nargs="?",
