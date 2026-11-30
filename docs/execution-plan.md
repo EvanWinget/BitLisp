@@ -5,8 +5,7 @@
 Companion to `bitcoin-script-successor-evaluation.md`. This file is
 the skeleton: phases, units, status, done-criteria, and dated
 one-line decisions. Rationale lives in the record docs, PR
-descriptions, and commit messages, and the full text of landed
-entries in `plan-history.md`*
+descriptions, and commit messages*
 
 ---
 
@@ -94,7 +93,7 @@ entries in `plan-history.md`*
 **Standing constraints:**
 
 - **Language frozen** (2026-09-05, decision by Evan): no new special forms, library surfaces, or authoring conveniences until a puzzle shows a gap that costs witness bytes. One exception (2026-09-06): the tagged leaf and branch hashing library the commitment scheme requires of a successor builder. The one language question left open is code size: whether the compiler gains an optimizer (environment rebuild per call, `let` at one apply plus one cons per binding) or the benchmarks take the pre-registered hand-written fallback, decided on the unit 9 number. Direction, 2026-11-29 (decision by Evan): the language stays v0 and the compiler stays small, so program size is pursued first in how sources are written and how a puzzle is split across leaves. An infix reader is deferred.
-- **Hard scope boundary.** v0 is a small s-expression language with Chialisp-class ergonomics, BitLisp-native, no BLS vocabulary. Out of scope: static types, a Rue-class frontend, editor tooling, optimization beyond the obvious. The typed v1 question is a separate gate after Phase 5 review, its dated ledger notes in `docs/plan-history.md`.
+- **Hard scope boundary.** v0 is a small s-expression language with Chialisp-class ergonomics, BitLisp-native, no BLS vocabulary. Out of scope: static types, a Rue-class frontend, editor tooling, optimization beyond the obvious. The typed v1 question is a separate gate after Phase 5 review.
 - **Compiler correctness story.** The compiler sits outside spec-before-code, but compiler bugs become fund-loss bugs for users: every construct gets compile-and-run tests against the reference VM, and every compiled benchmark puzzle is pinned as a vector the same day.
 - **Fallback, pre-registered:** if v0 slips, Phase 4 proceeds with the stock Chialisp toolchain off-tree, constrained to the CLVM intersection. The stopgap never enters the tree. The fallback covers the language units only; the front end does not slip out of the phase.
 

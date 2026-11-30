@@ -6,10 +6,9 @@ Rule 2: no semicolons in Markdown prose. Fenced code blocks and
 inline code spans are exempt, since they quote code or oracle
 output verbatim.
 
-docs/execution-plan.md, its landed entries in docs/plan-history.md,
-and the evaluation doc predate these rules and are exempt, as is
-everything under vectors/upstream/, which holds third-party
-material stored verbatim.
+docs/execution-plan.md and the evaluation doc predate these rules
+and are exempt, as is everything under vectors/upstream/, which
+holds third-party material stored verbatim.
 """
 
 import re
@@ -19,7 +18,6 @@ import sys
 TEXT_SUFFIXES = (".md", ".py", ".sh", ".yml", ".yaml", ".toml", ".txt")
 EXEMPT = {
     "docs/execution-plan.md",
-    "docs/plan-history.md",
     "docs/bitcoin-script-successor-evaluation.md",
 }
 
