@@ -65,7 +65,6 @@ session's declarations, the condition constants included. A
 program's solution is always data and never compiles.
 """
 
-import argparse
 import cmd
 import functools
 import json
@@ -76,6 +75,13 @@ import sys
 from bitlisp import BitLispError, deserialize, run, serialize
 from bitlisp.sexp import NIL, is_pair
 
+from .cli import (
+    UNUSABLE_INPUT,
+    command_parser,
+    include_flag,
+    input_flag,
+    max_cost_flag,
+)
 from .compiler import (
     CONDITION_CONSTANTS,
     DECLARATION_KEYWORDS,
@@ -105,12 +111,7 @@ from .reader import (
     definable,
     tokenize,
 )
-from .runner import (
-    DEFAULT_MAX_COST,
-    ContextError,
-    load_context,
-    report_spend,
-)
+from .runner import DEFAULT_MAX_COST, load_context, report_spend
 from .stepper import APPLY_OP, EVAL, DebugMachine
 
 _HISTORY_LENGTH = 2000
@@ -147,7 +148,7 @@ def _hex_text(value):
     return "off" if value is None else value.hex()
 
 
-def _survives(method):
+def _survives(method, verdict="invalid"):
     """Command errors print and return to the prompt, never exit.
 
     The taxonomy matches the one-shot commands: a consensus verdict
@@ -160,15 +161,8 @@ def _survives(method):
         try:
             return method(self, arg)
         except BitLispError as exc:
-            print(f"invalid: {exc.code}: {exc}")
-        except (
-            CompileError,
-            ContextError,
-            ParseError,
-            OSError,
-            RecursionError,
-            ValueError,
-        ) as exc:
+            print(f"{verdict}: {exc.code}: {exc}")
+        except UNUSABLE_INPUT as exc:
             print(f"error: {exc}")
         except KeyboardInterrupt:
             # An interrupt cancels the command. A stepping command
@@ -181,6 +175,12 @@ def _survives(method):
                 print("debug session discarded")
 
     return wrapper
+
+
+def _converts(method):
+    """A converter issues no spend verdict, so a consensus rejection
+    of its input is unusable input, the prefix bitlisp-asm prints."""
+    return _survives(method, verdict="error")
 
 
 class BitLispShell(cmd.Cmd):
@@ -272,18 +272,11 @@ class BitLispShell(cmd.Cmd):
         for key, entry in table["functions"].items():
             self.symbols[key] = entry
 
-    def _node_text(self, node):
-        # The one rendering seam: every node the shell displays
-        # passes through here. The debugger branches off through
-        # _debug_text, where the symbol table renames compiled
-        # function bodies. Everything else prints canonical text, so
-        # results, definitions, and disasm output stay assemblable.
-        return disassemble(node)
-
     def _debug_text(self, node):
-        if not self.symbols:
-            return self._node_text(node)
-        return disassemble(node, rename=self._symbol_name)
+        """A node as the debugger shows it, a compiled function body
+        reading as its source name. Every other display is plain
+        disassemble, canonical text that stays assemblable."""
+        return disassemble(node, rename=self._symbol_name if self.symbols else None)
 
     def _symbol_name(self, node):
         entry = self.symbols.get(tree_hash(node).hex())
@@ -296,7 +289,7 @@ class BitLispShell(cmd.Cmd):
         """eval <program> [<solution>]: run on the reference VM."""
         program, solution = self._programs(arg, "eval")
         cost, result = run(program, solution, self.max_cost)
-        print(self._node_text(result))
+        print(disassemble(result))
         print(f"cost: {cost} of {self.max_cost}")
 
     @_survives
@@ -320,27 +313,15 @@ class BitLispShell(cmd.Cmd):
         for line in lines:
             print(line)
 
-    @_survives
+    @_converts
     def do_asm(self, arg):
         """asm <sexpr>: serialized bytecode hex for the text."""
-        try:
-            line = serialize(assemble(arg, self.names)).hex()
-        except BitLispError as exc:
-            # A converter issues no spend verdict, so its rejection
-            # is unusable input, the same prefix bitlisp-asm prints.
-            print(f"error: {exc.code}: {exc}")
-            return
-        print(line)
+        print(serialize(assemble(arg, self.names)).hex())
 
-    @_survives
+    @_converts
     def do_disasm(self, arg):
         """disasm <hex>: text for the serialized bytecode hex."""
-        try:
-            node = deserialize(bytes.fromhex(arg.strip()))
-        except BitLispError as exc:
-            print(f"error: {exc.code}: {exc}")
-            return
-        print(self._node_text(node))
+        print(disassemble(deserialize(bytes.fromhex(arg.strip()))))
 
     # Transaction context.
 
@@ -429,12 +410,9 @@ class BitLispShell(cmd.Cmd):
         include line restores the session whole, applying nothing."""
         tree = parse_source(line)
         if declaration_keyword(tree) == "include":
-            snapshot = (
-                dict(self.defs.functions),
-                dict(self.defs.inlines),
-                dict(self.defs.constants),
-                set(self.loaded_includes),
-            )
+            defs = self.defs
+            saved = dict(defs.functions), dict(defs.inlines), dict(defs.constants)
+            loaded = set(self.loaded_includes)
             try:
                 for declaration, origin in included_declarations(
                     tree, self.include_paths, self.loaded_includes
@@ -444,12 +422,8 @@ class BitLispShell(cmd.Cmd):
                     except CompileError as exc:
                         raise CompileError(f'in include "{origin}": {exc}') from None
             except CompileError:
-                self.defs.functions, self.defs.inlines, self.defs.constants = (
-                    snapshot[0],
-                    snapshot[1],
-                    snapshot[2],
-                )
-                self.loaded_includes = snapshot[3]
+                defs.functions, defs.inlines, defs.constants = saved
+                self.loaded_includes = loaded
                 raise
             return
         self.defs.add(tree, set(self.names))
@@ -503,7 +477,7 @@ class BitLispShell(cmd.Cmd):
     def do_defs(self, arg):
         """defs: list definitions and bindings."""
         for name in sorted(self.names):
-            print(f"{name} = {self._node_text(self.names[name])}")
+            print(f"{name} = {disassemble(self.names[name])}")
         for name in sorted(self.defs.constants):
             value = constant_text(self.defs.constants[name])
             print(f"(defconstant {name} {value})")
@@ -522,7 +496,7 @@ class BitLispShell(cmd.Cmd):
             parse_source(arg), self.defs, self.include_paths
         )
         self._register_symbols(table)
-        print(self._node_text(program))
+        print(disassemble(program))
 
     @_survives
     def do_sym(self, arg):
@@ -543,7 +517,7 @@ class BitLispShell(cmd.Cmd):
         nodes = self._forms(
             arg, "curry", "a program and optional values", 1, None, "a fixed value"
         )
-        print(self._node_text(curry(nodes[0], nodes[1:])))
+        print(disassemble(curry(nodes[0], nodes[1:])))
 
     @_survives
     def do_uncurry(self, arg):
@@ -553,9 +527,9 @@ class BitLispShell(cmd.Cmd):
         if values is None:
             print("error: not a curried program")
             return
-        print(f"program: {self._node_text(program)}")
+        print(f"program: {disassemble(program)}")
         for value in values:
-            print(f"value: {self._node_text(value)}")
+            print(f"value: {disassemble(value)}")
 
     @_survives
     def do_treehash(self, arg):
@@ -634,7 +608,7 @@ class BitLispShell(cmd.Cmd):
                 print(f"invalid: {machine.error.code}: {machine.error}")
                 self._show_machine(machine)
             else:
-                print(f"result: {self._node_text(machine.result)}")
+                print(f"result: {disassemble(machine.result)}")
                 print(f"cost: {machine.cost} of {machine.max_cost}")
         elif show:
             self._show_machine(self.session)
@@ -738,39 +712,15 @@ def _save_history(path):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp",
-        description=__doc__,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
+    parser = command_parser("bitlisp", __doc__)
     parser.add_argument(
         "context",
         nargs="?",
         help="JSON file holding the transaction object",
     )
-    parser.add_argument(
-        "--input",
-        type=int,
-        default=None,
-        metavar="N",
-        help="index of the transaction input being spent",
-    )
-    parser.add_argument(
-        "--max-cost",
-        type=int,
-        default=DEFAULT_MAX_COST,
-        metavar="N",
-        help="inclusive cost budget for evaluation and condition parsing",
-    )
-    parser.add_argument(
-        "-I",
-        "--include",
-        action="append",
-        default=[],
-        metavar="PATH",
-        help="add a directory to the include search path, repeatable, "
-        "searched in order",
-    )
+    input_flag(parser, default=None)
+    max_cost_flag(parser)
+    include_flag(parser)
     args = parser.parse_args(argv)
 
     shell = BitLispShell()
@@ -782,7 +732,7 @@ def main(argv=None):
         except BitLispError as exc:
             print(f"invalid: {exc.code}: {exc}", file=sys.stderr)
             return 2
-        except (ContextError, OSError, RecursionError, ValueError) as exc:
+        except UNUSABLE_INPUT as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         index = args.input if args.input is not None else 0

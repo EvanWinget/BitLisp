@@ -279,11 +279,43 @@ UNUSABLE_INPUT = (
 )
 
 
-def _parser(prog, description):
+def command_parser(prog, description):
     return argparse.ArgumentParser(
         prog=prog,
         description=description,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+
+
+def input_flag(parser, default):
+    parser.add_argument(
+        "--input",
+        type=int,
+        default=default,
+        metavar="N",
+        help="index of the transaction input being spent",
+    )
+
+
+def max_cost_flag(parser):
+    parser.add_argument(
+        "--max-cost",
+        type=int,
+        default=DEFAULT_MAX_COST,
+        metavar="N",
+        help="inclusive cost budget for evaluation and condition parsing",
+    )
+
+
+def include_flag(parser):
+    parser.add_argument(
+        "-I",
+        "--include",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="add a directory to the include search path, repeatable, "
+        "searched in order",
     )
 
 
@@ -381,7 +413,7 @@ def _report(produce, verdict=False):
 
 
 def main(argv=None):
-    parser = _parser("bitlisp-run", _RUN_DOC)
+    parser = command_parser("bitlisp-run", _RUN_DOC)
     parser.add_argument("program", help="file path, or the literal program")
     parser.add_argument(
         "solution",
@@ -394,20 +426,8 @@ def main(argv=None):
         action="store_true",
         help="read program and solution as serialized hex bytecode",
     )
-    parser.add_argument(
-        "--input",
-        type=int,
-        default=0,
-        metavar="N",
-        help="index of the transaction input being spent",
-    )
-    parser.add_argument(
-        "--max-cost",
-        type=int,
-        default=DEFAULT_MAX_COST,
-        metavar="N",
-        help="inclusive cost budget for evaluation and condition parsing",
-    )
+    input_flag(parser, default=0)
+    max_cost_flag(parser)
     parser.add_argument(
         "-c",
         "--control-block",
@@ -444,7 +464,7 @@ def main(argv=None):
 
 
 def asm_main(argv=None):
-    parser = _parser("bitlisp-asm", _ASM_DOC)
+    parser = command_parser("bitlisp-asm", _ASM_DOC)
     _input_argument(parser, "program", "text")
     _tree_hash_flag(parser, "the hex")
     args = parser.parse_args(argv)
@@ -457,7 +477,7 @@ def asm_main(argv=None):
 
 
 def disasm_main(argv=None):
-    parser = _parser("bitlisp-disasm", _DISASM_DOC)
+    parser = command_parser("bitlisp-disasm", _DISASM_DOC)
     _input_argument(parser, "bytecode", "hex")
     _tree_hash_flag(parser, "the text")
     args = parser.parse_args(argv)
@@ -470,22 +490,14 @@ def disasm_main(argv=None):
 
 
 def compile_main(argv=None):
-    parser = _parser("bitlisp-compile", _COMPILE_DOC)
+    parser = command_parser("bitlisp-compile", _COMPILE_DOC)
     _input_argument(parser, "source", "source text")
     parser.add_argument(
         "--symbols",
         metavar="PATH",
         help="write the symbol table as JSON to this path",
     )
-    parser.add_argument(
-        "-I",
-        "--include",
-        action="append",
-        default=[],
-        metavar="PATH",
-        help="add a directory to the include search path, repeatable, "
-        "searched in order",
-    )
+    include_flag(parser)
     _tree_hash_flag(parser, "the hex")
     args = parser.parse_args(argv)
 
@@ -502,7 +514,7 @@ def compile_main(argv=None):
 
 
 def curry_main(argv=None):
-    parser = _parser("bitlisp-curry", _CURRY_DOC)
+    parser = command_parser("bitlisp-curry", _CURRY_DOC)
     _input_argument(parser, "program", "hex")
     parser.add_argument(
         "-a",
@@ -526,7 +538,7 @@ def curry_main(argv=None):
 
 
 def uncurry_main(argv=None):
-    parser = _parser("bitlisp-uncurry", _UNCURRY_DOC)
+    parser = command_parser("bitlisp-uncurry", _UNCURRY_DOC)
     _input_argument(parser, "bytecode", "hex")
     args = parser.parse_args(argv)
 
@@ -540,7 +552,7 @@ def uncurry_main(argv=None):
 
 
 def commit_main(argv=None):
-    parser = _parser("bitlisp-commit", _COMMIT_DOC)
+    parser = command_parser("bitlisp-commit", _COMMIT_DOC)
     _input_argument(parser, "program", "program")
     parser.add_argument(
         "--hex", action="store_true", help="read the program as serialized hex"
