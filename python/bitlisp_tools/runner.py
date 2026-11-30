@@ -15,6 +15,7 @@ its results.
 
 from dataclasses import fields, replace
 
+import bitlisp.conditions
 from bitlisp import (
     BitLispError,
     Transaction,
@@ -27,34 +28,11 @@ from bitlisp import (
     validate_transaction,
 )
 from bitlisp.commitment import ANNEX_TAG, compact_size, tree_hash
-from bitlisp.conditions import (
-    SPECIFIER_OPERANDS,
-    Announce,
-    AssertAnnouncement,
-    AssertLocktimeHeight,
-    AssertLocktimeTime,
-    AssertMyAmount,
-    AssertMyAnnex,
-    AssertMyOutpoint,
-    AssertMyScriptPubKey,
-    AssertMyTaptree,
-    AssertMyTxid,
-    AssertSequenceHeight,
-    AssertSequenceTime,
-    AssertSig,
-    Assure,
-    CreateOutput,
-    CreateOutputTaproot,
-    Require,
-    Reserved,
-    ReserveFee,
-    Seal,
-    SealOutputs,
-    Specifier,
-)
+from bitlisp.conditions import SPECIFIER_OPERANDS, Reserved, Specifier
 from bitlisp.errors import BaseConsensusError
 from bitlisp.spend import evaluate_spend
 
+from .compiler import CONDITION_NAMES
 from .printer import disassemble
 
 # The inclusive budget applied when the caller names none, the same
@@ -318,29 +296,9 @@ def report_spend(
     return lines
 
 
-# Display names match the condition vocabulary, spelled out because
-# the class names alone cannot reproduce the underscore placement.
-_CONDITION_NAMES = {
-    CreateOutput: "CREATE_OUTPUT",
-    CreateOutputTaproot: "CREATE_OUTPUT_TAPROOT",
-    AssertLocktimeHeight: "ASSERT_LOCKTIME_HEIGHT",
-    AssertLocktimeTime: "ASSERT_LOCKTIME_TIME",
-    AssertSequenceHeight: "ASSERT_SEQUENCE_HEIGHT",
-    AssertSequenceTime: "ASSERT_SEQUENCE_TIME",
-    AssertMyOutpoint: "ASSERT_MY_OUTPOINT",
-    AssertMyTxid: "ASSERT_MY_TXID",
-    AssertMyScriptPubKey: "ASSERT_MY_SCRIPTPUBKEY",
-    AssertMyAmount: "ASSERT_MY_AMOUNT",
-    AssertMyTaptree: "ASSERT_MY_TAPTREE",
-    AssertMyAnnex: "ASSERT_MY_ANNEX",
-    Announce: "ANNOUNCE",
-    AssertAnnouncement: "ASSERT_ANNOUNCEMENT",
-    Assure: "ASSURE",
-    Require: "REQUIRE",
-    ReserveFee: "RESERVE_FEE",
-    Seal: "SEAL",
-    SealOutputs: "SEAL_OUTPUTS",
-}
+# A parsed condition displays under its vocabulary name, found by
+# the opcode it carries.
+_OPCODE_NAMES = {getattr(bitlisp.conditions, name): name for name in CONDITION_NAMES}
 
 
 def _specifier_text(specifier):
@@ -376,12 +334,11 @@ def render_condition(cond):
     if isinstance(cond, Reserved):
         args = " ".join(disassemble(arg) for arg in cond.args)
         return f"RESERVED_{cond.opcode:#04x} cost={cond.cost} args=[{args}]"
-    # opcode is a dataclass field only on AssertSig, whose name
-    # already spells it, so one filter excludes it everywhere.
-    name = cond.name if isinstance(cond, AssertSig) else _CONDITION_NAMES[type(cond)]
+    # opcode is a dataclass field only on a signature assert, and
+    # the name already spells it, so it never prints as an operand.
     operands = " ".join(
         f"{f.name}={_value_text(getattr(cond, f.name))}"
         for f in fields(cond)
         if f.name != "opcode"
     )
-    return f"{name} {operands}"
+    return f"{_OPCODE_NAMES[cond.opcode]} {operands}"
