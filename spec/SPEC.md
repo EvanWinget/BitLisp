@@ -12,18 +12,8 @@ pipeline that runs over them. Evaluator semantics live in
 ## 1. Overview
 
 A BitLisp program is committed in a taproot output as one leaf of
-the output's script tree, under the leaf version section 2 assigns.
-The leaf commits to the program by its tree hash. A spend of that
-leaf is a BIP341 script-path spend whose witness carries four
-elements: the solution, the serialized program, the leaf script,
-and the control block, with an annex after them only when the
-program commits to one. Base consensus authenticates the leaf
-against the spent output exactly as it does for every script-path
-spend, and the rules of this document then run: the program must
-match the leaf, the program evaluates over the solution under a
-cost budget derived from the witness weight, the value it returns
-is parsed as a condition list, and the condition list is validated
-against the spending transaction together with every other input's.
+the output's script tree, and a spend of that leaf is a BIP341
+script-path spend:
 
 ```
   witness    [solution]  [program]  [leaf script]  [control block]
@@ -285,13 +275,11 @@ without invalidating the spend.
 
 ## 4. Validation pipeline
 
-A BitLisp spend passes through six stages. The first five are
-per-input work that reads the input's own witness and prevout, and
-run independently for every BitLisp input of a transaction. The
+A BitLisp spend passes through six stages, in order. The first five
+are per-input work that reads the input's own witness and prevout,
+and run independently for every BitLisp input of a transaction. The
 sixth reads the assembled transaction. A failure at any stage
-invalidates the transaction, and the error named is diagnostic:
-the consensus fact is invalidity, and the names distinguish the
-failure modes so each has its own vector.
+invalidates the transaction.
 
 | stage | work | failure modes |
 | --- | --- | --- |
@@ -304,6 +292,4 @@ failure modes so each has its own vector.
 
 Stages 1 to 3 precede VALIDATION.md's stage 1, stages 4 and 5 are
 that stage, the stateless per-spend work, and stage 6 is its
-stages 2 to 5. The control block's own
-checks, base consensus's, precede stage 1: a spend that fails them
-never reaches this document.
+stages 2 to 5.
