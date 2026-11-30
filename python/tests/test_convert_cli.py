@@ -275,8 +275,8 @@ def test_asm_broken_pipe_keeps_exit_zero(tmp_path):
 
 DOUBLE_SOURCE = "(program (X) (defun double (N) (* 2 N)) (double X))"
 DOUBLE_HEX = (
-    "ff02ffff01ff02ff02ffff04ff02ffff04ff05ff80808080"
-    "ffff04ffff01ff12ffff0102ff0580ff018080"
+    "ff02ffff01ff02ffff03ff07ffff01ff0880ffff01ff02ff02ffff04ff02ffff"
+    "04ff05ff8080808080ff0180ffff04ffff01ff12ffff0102ff0580ff018080"
 )
 
 
@@ -329,8 +329,8 @@ def test_compile_output_disassembles(capsys):
     assert cli.compile_main([DOUBLE_SOURCE]) == 0
     hex_line = capsys.readouterr().out.strip()
     assert cli.disasm_main([hex_line]) == 0
-    assert (
-        capsys.readouterr().out == "(a (q 2 2 (c 2 (c 5 ()))) (c (q 18 (q . 2) 5) 1))\n"
+    assert capsys.readouterr().out == (
+        "(a (q 2 (i 7 (q 8) (q 2 2 (c 2 (c 5 ())))) 1) (c (q 18 (q . 2) 5) 1))\n"
     )
 
 

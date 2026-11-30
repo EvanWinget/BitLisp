@@ -16,7 +16,10 @@ declaration order, and a call site rebuilds the layout by consing
 the tree it received onto its evaluated arguments, so recursion and
 mutual recursion need no further machinery. A program whose body
 reaches no function is emitted bare with its arguments at the
-environment root. Constants never enter the tree: a defconstant
+environment root. A program whose parameter list ends runs its
+main expression behind a check that the solution ends there too,
+so a spend cannot carry bytes the program never reads after its
+last argument. Constants never enter the tree: a defconstant
 value compiles and runs on the reference VM at its declaration,
 budgeted, and a constant reference inlines the computed value as a
 quoted literal at the use site.
@@ -59,6 +62,7 @@ _CONS = b"\x04"
 _FIRST = b"\x05"
 _REST = b"\x06"
 _RAISE = b"\x08"
+_ANY = b"\x21"
 
 # The environment root, its first child, and its rest child, as the
 # VM's path lookup numbers them.
@@ -451,6 +455,22 @@ def _bind_params(tree, root):
     return bindings
 
 
+def _list_ends(tree, root):
+    """The environment paths where a parameter tree's lists end, the
+    nil closing each proper list at any depth, in the order the
+    arguments are written. A dotted tail is a name, not an end."""
+    ends = []
+    stack = [(tree, root)]
+    while stack:
+        current, path = stack.pop()
+        if is_pair(current):
+            stack.append((current[1], _compose(path, _RIGHT)))
+            stack.append((current[0], _compose(path, _LEFT)))
+        elif not isinstance(current, Symbol):
+            ends.append(int_to_atom(path))
+    return ends
+
+
 def _bind_inline_params(params, arguments):
     """The name-to-node map an inline call induces: each parameter
     name binds its argument's compiled expression, a destructured
@@ -586,6 +606,22 @@ def _lazy_if(condition, then_branch, else_branch):
 # structural rather than coincidental.
 _TRUE = _quote(int_to_atom(1))
 _RAISE_CALL = _proper_list(_RAISE)
+
+
+def _closed(main, ends):
+    """The program body behind its shape check: each path in ends
+    must hold nil, so the solution carries exactly the arguments the
+    parameter lists name. Anything riding after a list's last
+    parameter raises before the body runs, and an argument missing
+    from a list fails the path lookup itself. Without the check
+    those surplus bytes would be solution data the program never
+    reads, which a third party could rewrite without invalidating
+    the spend. One end is its own condition, several fold under
+    any."""
+    if not ends:
+        return main
+    surplus = ends[0] if len(ends) == 1 else (_ANY, _proper_list(*ends))
+    return _lazy_if(surplus, _RAISE_CALL, main)
 
 
 def _inline_error(name, message, offset=None):
@@ -949,10 +985,12 @@ def _compile(defs, params, body):
     fn_paths = _tree_paths(fn_names, _LEFT) if has_tree else {}
     compilation = _Compilation(defs, fn_paths)
 
-    main_bindings = {}
+    main_bindings, ends = {}, []
     if params is not None:
-        main_bindings = _bind_params(params, _RIGHT if has_tree else _TOP)
-    main = compilation.expression(body, main_bindings)
+        root = _RIGHT if has_tree else _TOP
+        main_bindings = _bind_params(params, root)
+        ends = _list_ends(params, root)
+    main = _closed(compilation.expression(body, main_bindings), ends)
 
     table = {"functions": {}, "main_params": params}
     bodies = []

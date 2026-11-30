@@ -44,6 +44,35 @@ tree is made of names and may take any shape:
 Duplicate names in one tree are rejected, and a parameter may not
 be a reserved word or a condition constant name.
 
+A parameter list that ends is closed. The compiled program first
+requires nil where each list of the tree ends, at any depth, so
+the solution carries exactly the arguments the lists name:
+anything after a list's last parameter raises before the body
+runs, and a missing argument fails the check's own path lookup. A
+dotted tail or a bare name leaves that position open, the author's
+stated choice to accept whatever follows.
+
+```
+(program (X Y) ...)        exactly two arguments
+(program (X . REST) ...)   one or more, the rest bound and unchecked
+(program ((A B) C) ...)    both lists closed
+```
+
+The check is there because a spend's solution is witness data, and
+bytes the program never reads can be rewritten by anyone relaying
+the transaction without invalidating it. A closed list leaves no
+room after the last parameter for such bytes. It checks shape
+only: a named parameter the body never reads is still the
+spender's to choose, and a program that names one should assert it
+or leave it out.
+
+Only the program's own tree is checked. A function's parameter tree
+compiles no check, so a function that destructures an argument
+takes apart whatever its call site passes. When that is solution
+data handed on whole, as in `(program (X ARGS) (defun g ((A B)) ...)
+(g ARGS))`, anything after `B` goes unread. Name the pieces in the
+program's own tree instead, where the check sees them.
+
 ## defun
 
 ```
@@ -348,7 +377,20 @@ body under `let` still sees the tree at path 2. The whole program is emitted as
 
 with the incoming arguments consed behind the tree. A program whose
 body reaches no function skips all of this: its body is emitted
-bare and its parameters root at path 1. Functions, inline
+bare and its parameters root at path 1. A closed parameter list
+puts the main expression behind its shape check,
+
+```
+(a (i <end> (q 8) (q . <main>)) 1)
+```
+
+where `<end>` is the path at which the list ends, or `(any <end>
+...)` over several ends in the order the arguments are written.
+Anything but nil there selects the raise. One closed list adds 20
+bytes to the program, or 22 once it is long enough that its end
+path takes a second byte, past six parameters, or five when the
+program has functions. A second list adds six bytes under `any`,
+and each list after that two or three. Functions, inline
 functions, and constants the body never mentions are pruned, so
 scratch definitions cost nothing. Only reachable definitions compile at all, so an error
 inside an unreached body surfaces the first time a program reaches
@@ -364,13 +406,15 @@ The worked example, `bitlisp-compile` output disassembled:
 ```
 $ echo '(program (X) (defun double (N) (* 2 N)) (double X))' \
     | bitlisp-compile | bitlisp-disasm
-(a (q 2 2 (c 2 (c 5 ()))) (c (q 18 (q . 2) 5) 1))
+(a (q 2 (i 7 (q 8) (q 2 2 (c 2 (c 5 ())))) 1) (c (q 18 (q . 2) 5) 1))
 ```
 
 One function makes a one-item tree, so `double`'s body `(* (q . 2)
 5)` sits whole at path 2, spelled `(q 18 (q . 2) 5)` in data
-position. The main expression calls it with X, path 5, and `N`
-inside the body is path 5 of the callee's environment.
+position. The list `(X)` ends at path 7, so the main expression
+raises unless nil is there, and otherwise runs the call `(a 2 (c 2
+(c 5 ())))`: `double` with X, path 5. `N` inside the body is path 5
+of the callee's environment.
 
 ## The symbol table
 
@@ -414,6 +458,11 @@ nothing forces a change. The deliberate differences:
   the symbol table holds only function bodies.
 - The function tree is ordered by declaration, not alphabetically.
 - Call arity is checked at compile time.
+- A closed parameter list on the program form compiles to a
+  solution shape check, where Chialisp binds the names and ignores
+  whatever follows them. An open tail is how an author accepts
+  surplus there. Function parameter trees stay unchecked, as in
+  Chialisp.
 - `defconstant` evaluates its value at compile time on the
   reference VM, cost-budgeted, where classic Chialisp quotes the
   value verbatim. This is the modern dialect's `defconst` behavior

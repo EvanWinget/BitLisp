@@ -180,6 +180,148 @@
     "result": "ff01ff02ff05ff0680",
     "cost": 258
    }
+  },
+  {
+   "name": "shape_check_passes_the_exact_solution",
+   "program": "ff02ffff03ff07ffff01ff0880ffff01ff10ff02ff058080ff0180",
+   "env": "ff02ff0380",
+   "expect": {
+    "result": "05",
+    "cost": 1117
+   }
+  },
+  {
+   "name": "shape_check_raises_on_a_surplus_argument",
+   "program": "ff02ffff03ff07ffff01ff0880ffff01ff10ff02ff058080ff0180",
+   "env": "ff02ff03ff0480",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_raises_on_a_surplus_tail_atom",
+   "program": "ff02ffff03ff07ffff01ff0880ffff01ff10ff02ff058080ff0180",
+   "env": "ff02ff0300",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_raises_on_a_surplus_nil_argument",
+   "program": "ff02ffff03ff07ffff01ff0880ffff01ff10ff02ff058080ff0180",
+   "env": "ff02ff03ff8080",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_missing_argument_fails_the_lookup",
+   "program": "ff02ffff03ff07ffff01ff0880ffff01ff10ff02ff058080ff0180",
+   "env": "ff0280",
+   "expect": {
+    "error": "path_into_atom"
+   }
+  },
+  {
+   "name": "shape_check_nested_lists_pass_together",
+   "program": "ff02ffff03ffff21ff0eff0780ffff01ff0880ffff01ff10ff04ff058080ff0180",
+   "env": "ffff02ff0980ff0380",
+   "expect": {
+    "result": "05",
+    "cost": 1978
+   }
+  },
+  {
+   "name": "shape_check_raises_on_surplus_in_the_inner_list",
+   "program": "ff02ffff03ffff21ff0eff0780ffff01ff0880ffff01ff10ff04ff058080ff0180",
+   "env": "ffff02ff09ff0180ff0380",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_raises_on_surplus_in_the_outer_list",
+   "program": "ff02ffff03ffff21ff0eff0780ffff01ff0880ffff01ff10ff04ff058080ff0180",
+   "env": "ffff02ff0980ff03ff0180",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_sits_inside_main_under_a_function_tree",
+   "program": "ff02ffff01ff02ffff03ff07ffff01ff0880ffff01ff02ff02ffff04ff02ffff04ff05ff8080808080ff0180ffff04ffff01ff12ffff0102ff0580ff018080",
+   "env": "ff1580",
+   "expect": {
+    "result": "2a",
+    "cost": 1944
+   }
+  },
+  {
+   "name": "shape_check_of_a_curried_program_passes_at_the_solution_end",
+   "program": "ff02ffff01ff02ffff03ff07ffff01ff0880ffff01ff10ff02ff058080ff0180ffff04ffff0128ff018080",
+   "env": "ff0280",
+   "expect": {
+    "result": "2a",
+    "cost": 1343
+   }
+  },
+  {
+   "name": "shape_check_of_a_curried_program_raises_past_the_solution_end",
+   "program": "ff02ffff01ff02ffff03ff07ffff01ff0880ffff01ff10ff02ff058080ff0180ffff04ffff0128ff018080",
+   "env": "ff02ff0980",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_raises_on_surplus_under_a_function_tree",
+   "program": "ff02ffff01ff02ffff03ff07ffff01ff0880ffff01ff02ff02ffff04ff02ffff04ff05ff8080808080ff0180ffff04ffff01ff12ffff0102ff0580ff018080",
+   "env": "ff15ff0180",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_missing_inner_argument_fails_the_lookup",
+   "program": "ff02ffff03ffff21ff0eff0780ffff01ff0880ffff01ff10ff04ff058080ff0180",
+   "env": "ffff0280ff0380",
+   "expect": {
+    "error": "path_into_atom"
+   }
+  },
+  {
+   "name": "shape_check_empty_list_takes_nil",
+   "program": "ff02ffff03ff01ffff01ff0880ffff01ff010780ff0180",
+   "env": "80",
+   "expect": {
+    "result": "07",
+    "cost": 273
+   }
+  },
+  {
+   "name": "shape_check_empty_list_raises_on_anything_else",
+   "program": "ff02ffff03ff01ffff01ff0880ffff01ff010780ff0180",
+   "env": "ff0180",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_three_lists_pass_together",
+   "program": "ff02ffff03ffff21ff0eff1dff0f80ffff01ff0880ffff01ff10ff04ff09ff0b8080ff0180",
+   "env": "ffff01ff0980ffff02ff0980ff0380",
+   "expect": {
+    "result": "06",
+    "cost": 2725
+   }
+  },
+  {
+   "name": "shape_check_raises_on_surplus_in_the_middle_list",
+   "program": "ff02ffff03ffff21ff0eff1dff0f80ffff01ff0880ffff01ff10ff04ff09ff0b8080ff0180",
+   "env": "ffff01ff0980ffff02ff09ff0980ff0380",
+   "expect": {
+    "error": "user_raise"
+   }
   }
  ]
 }

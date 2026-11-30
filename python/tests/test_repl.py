@@ -899,7 +899,7 @@ def test_curry_compiles_language_source(shell, capsys):
     shell.onecmd("curry (program (X Y) (* X Y)) 6")
     out = capsys.readouterr().out
     shell.onecmd(f"eval {out.strip()} (7)")
-    assert capsys.readouterr().out == f"42\ncost: 1326 of {BUDGET}\n"
+    assert capsys.readouterr().out == f"42\ncost: 1587 of {BUDGET}\n"
 
 
 def test_curry_values_stay_data(shell, capsys):
