@@ -1,19 +1,12 @@
 # BitLisp VM
 
-Status: Phase 1 complete (2026-07-29). This document is normative for
-the evaluator core and the complete v0 operator table. Constants
-marked PROVISIONAL and the open questions in the VM record's design
-decision record are owed to Phase 4.
+Status: normative for the evaluator core and the complete v0
+operator table.
 
-The evaluator is CLVM-derived. The shared core must be bit-for-bit
-equivalent to the pinned consensus oracle (`chia-rs`, flags 0) on the
-operator intersection. Every deliberate difference carries a
-divergence label (D1 to D9). The VM record in
-[docs/vm-record.md](../docs/vm-record.md) holds the divergence table,
-the oracle provenance, and the design decision record behind those
-labels, and nothing in it is needed to predict a vector's outcome.
-Every behavior in this document is pinned by vectors in
-`vectors/vm/`.
+The evaluator is CLVM-derived. Every deliberate difference from CLVM
+carries a divergence label (D1 to D9), and the VM record in
+[docs/vm-record.md](../docs/vm-record.md) holds the table behind the
+labels. Nothing in it is needed to predict a vector's outcome.
 
 ## 1. Values
 
@@ -50,11 +43,6 @@ rules on input (divergence D5). One node serializes as follows.
 | `0xff` | Pair: the two serialized children follow |
 
 nil is `0x80` (the zero-length case of the second row).
-
-Deserialization operates on an immutable byte string. The reference
-implementation rejects any other input type with `bad_encoding`
-before reading a byte, so type coercion can never produce a
-differently shaped tree.
 
 The deserializer rejects, with error `bad_encoding`:
 
@@ -244,8 +232,9 @@ beyond it in either direction.
 
 `secp_verify` follows BIP 340's Verify algorithm exactly. `pubkey`
 must be exactly 32 bytes, an x-only public key, `msg` exactly 32
-bytes, and `sig` the empty atom or exactly 64 bytes. `msg` is the
-exact 32 bytes signed, never hashed again by the operator.
+bytes, and `sig` the empty atom or exactly 64 bytes, else
+`secp_verify_failed`. `msg` is the exact 32 bytes signed, never
+hashed again by the operator.
 
 ## 5. Error taxonomy
 
@@ -273,15 +262,3 @@ informative, not normative.
 | `secp_verify_failed` | A `secp_verify` shape defect (pubkey not 32 bytes, message not 32 bytes, signature neither empty nor 64 bytes) or a failed BIP340 verification | (not in the intersection, D2) | (not in the intersection, D2) |
 | `user_raise` | The `x` operator | clvm raise | clvm raise |
 | `cost_exceeded` | Cost budget exceeded | cost exceeded or below zero | cost exceeded |
-
-One message column is actively misleading: both oracles' `bad_index`
-message claims to reject leading zeros, but both binaries accept
-leading zero bytes on a `substr` index and on a shift count within
-the four-byte cap, verified by probes and pinned by vectors. The
-message text describes neither oracle's behavior and must not be
-read back into the rule. The Python oracle additionally reports a
-pair in a shift count position with its generic "requires int args"
-message, indistinguishable from a pair in the value position, where
-the consensus oracle distinguishes the two. The diff harness carries
-a tolerance for that conflation.
-
