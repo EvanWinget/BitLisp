@@ -1,14 +1,8 @@
 # BitLisp Cost Model
 
-Status: sections 1 to 8 normative since the Phase 1 close
-(2026-07-29), section 10 normative since the rule 5 landing
-(2026-08-09). The operator table inherits the CLVM cost table for
-the operator intersection, verified against the pinned oracles by
-the diff harness. The condition costs of section 10 have no
-oracle: they are pinned by vectors under VALIDATION.md rule 5.
-The weight mapping is filled with Phase 4 measurements, and every
-constant marked PROVISIONAL is re-priced by the same Phase 4
-measurement pass.
+Status: sections 1 to 8 and section 10 are normative. Section 9,
+the weight mapping, is not yet specified. Every constant marked
+PROVISIONAL is to be re-priced by measurement.
 
 ## 1. General rules
 
@@ -204,13 +198,11 @@ worth of hashing.
 
 ## 9. Weight mapping
 
-TODO (Phase 4): mapping from VM cost units to Bitcoin transaction
-weight, derived from benchmark data on the measured artifacts,
-including the per-byte cost of the serialized program itself. One
-constraint is already normative: the per-byte cost on serialized
-witness bytes must be at least `SHA256_COST_PER_BYTE = 2`, the
-floor the flat condition costs of section 10 rely on for
-witness-carried operands.
+Not yet specified: the mapping from VM cost units to Bitcoin
+transaction weight, including the per-byte cost of the serialized
+program itself. One constraint is already normative: the per-byte
+cost on serialized witness bytes must be at least
+`SHA256_COST_PER_BYTE = 2`.
 
 ## 10. Condition costs
 
