@@ -124,9 +124,6 @@ No tree op charges malloc.
 | `l` | `19` |
 | `=` | `117 + 1 * total_arg_bytes`, no operand size limit |
 
-Worked example, pinned by vectors: `(= (q . 1) (q . 1))` costs
-`20 + 20 + 1 + 117 + 2 = 160`.
-
 ## 4. Arithmetic family
 
 | Operator | Formula |
@@ -136,9 +133,6 @@ Worked example, pinned by vectors: `(= (q . 1) (q . 1))` costs
 | `/` | `988 + 4 * total_arg_bytes + malloc(quotient)` |
 | `divmod` | `1116 + 6 * total_arg_bytes + malloc(quotient) + malloc(remainder)` |
 | `>` | `498 + 2 * total_arg_bytes`, no malloc |
-
-Worked example, pinned by vectors: `(+ (q . 2) (q . 3))` costs
-`20 + 20 + 99 + 320 * 2 + 3 * 2 + 10 + 1 = 796`.
 
 ## 5. Bytes and strings family
 
@@ -168,9 +162,6 @@ reference copies, which is acceptable in a spec artifact that never
 validates adversarial input, and any consensus-facing implementation
 must not inherit that shortcut.
 
-Worked example, pinned by vectors: `(concat (q . "ab") (q . "cd"))`
-costs `20 + 20 + 1 + 142 + 135 * 2 + 13 * 4 = 505`.
-
 ## 6. Bitwise family
 
 | Operator | Formula |
@@ -189,11 +180,6 @@ the accumulator rule `*` has. A result of 128 counts one magnitude
 byte there while its malloc charges the two bytes of `0x0080`. The
 shift count atom's length never enters the cost. Pinned by vectors.
 
-Worked examples, pinned by vectors: `(ash (q . 1) (q . 7))` costs
-`20 + 20 + 1 + 596 + 3 * (1 + 1) + 20 = 663`, and
-`(logand (q . 15) (q . 3))` costs
-`20 + 20 + 1 + 100 + 264 * 2 + 3 * 2 + 10 = 685`.
-
 ## 7. Boolean family
 
 | Operator | Formula |
@@ -205,9 +191,6 @@ No boolean op charges malloc (the results are the shared TRUE and nil
 constants) and no boolean cost has a per-byte term: `not`'s cost has
 no per-argument term either, its 200 is the whole cost. Pair
 arguments are legal and charge the same as atoms.
-
-Worked example, pinned by vectors: `(any (q . 1) (q . 2))` costs
-`20 + 20 + 1 + 200 + 300 * 2 = 841`.
 
 ## 8. Crypto family
 
@@ -257,19 +240,6 @@ Hashing the whole tree before charging does unbounded work under a
 small budget, a validation denial of service, the same hazard class
 as the copy-on-slice note in section 5.
 
-Worked examples, pinned by vectors: `(sha256 (q . "ab") (q . "cd"))`
-costs `20 + 20 + 1 + 87 + 134 * 2 + 2 * 4 + 320 = 724`, and a
-`secp_verify` application on three quoted arguments costs
-`20 * 3 + 1 + 1300000 = 1300061` when it returns, the same total for
-a valid signature and for an empty one. The failing path charges
-identically before it raises `secp_verify_failed`.
-
-`sha256tree` worked examples, pinned by vectors: `(sha256tree (q))`
-hashes nil at `20 + 1 + 270 + 2 * 1 + 320 = 613`, and
-`(sha256tree (q "ab" "cd"))` walks two pairs and three atoms holding
-four bytes for
-`20 + 1 + 270 + 460 * 2 + 2 * (3 + 4) + 320 = 1545`.
-
 ## 9. Weight mapping
 
 TODO (Phase 4): mapping from VM cost units to Bitcoin transaction
@@ -302,10 +272,3 @@ CREATE_OUTPUT_TAPROOT charges
 `CREATE_OUTPUT_COST + TAPROOT_TWEAK_COST = 2,650,000`. A reserved
 condition charges its declared cost (VALIDATION.md rule 6). There
 is no per-spend constant.
-
-Worked examples, pinned by vectors: a condition list holding one
-CREATE_OUTPUT and one ASSERT_MY_AMOUNT charges
-`1,350,000 + 200 = 1,350,200`, which parses under a budget of
-exactly 1,350,200 and raises `cost_exceeded` under 1,350,199. The
-empty condition list charges nothing and parses under a zero
-budget.
