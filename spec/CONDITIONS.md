@@ -225,11 +225,7 @@ defines: it is not an operand shape defect.
 The four conditions of this family assert facts about the
 transaction's locktime machinery: the transaction-level `locktime`
 field, the spending input's own `sequence` field, and the
-transaction's `version`. Base consensus already enforces these
-fields against the chain, so a satisfied assert means the chain
-rules themselves prevent early confirmation. No condition in this
-family reads the chain, and validation remains a pure function of
-the transaction.
+transaction's `version`.
 
 Shared definitions, matching base consensus exactly:
 
@@ -245,12 +241,6 @@ Shared definitions, matching base consensus exactly:
   counts 512-second units), and the low 16 bits are the **value**.
   Base consensus enforces relative locks only when the disable
   flag is clear and the transaction's version is at least 2.
-
-This family is stage 4 work: every assert reads a
-transaction-level field (`locktime` or `version`), so its outcome
-can change when spends are recombined into a different
-transaction. The composition guarantee states the discipline under
-which recombination preserves it.
 
 Each condition claims nothing and asserts every clause of its
 row, with the row's error on violation. `version` is compared
@@ -334,11 +324,7 @@ records of VALIDATION.md rule 3, a demand that a matching
 counterpart condition exist in the same transaction. The broadcast
 pair produces and reads announcements, ordinary asserts over facts
 other inputs create. Nothing in this family outlives the
-transaction. This family is the first vocabulary that constrains
-the transaction outside the claim and assert sorts, and the first
-whose conditions' removal from a valid transaction can invalidate
-it: a lone half of a pair, or the only announcement an assert
-reads.
+transaction.
 
 ### ANNOUNCE (`0x40`)
 
@@ -387,29 +373,6 @@ VALIDATION.md derives them. The txid excludes witness data, and a
 BitLisp input's program, solution, and seal operand all live in
 the witness, so the equality is well-defined and signatures added
 to satisfy the signature asserts never change what a seal reads.
-
-A seal exists to make a broadcast transaction immutable in the
-mempool. Every other condition constrains only what it names, so
-a spend whose input carries surplus value beyond its claims can
-be rebuilt in flight with a grafted output capturing the surplus,
-every original condition still holding. A satisfied seal makes
-any such rebuild fail: altering the transaction changes the
-quantity the seal reads.
-
-**Guidance for program authors (not consensus).** A seal operand
-arrives in the solution, and the solution is witness data no rule
-protects from rewriting. A seal whose operand no signature
-commits to therefore seals nothing: whoever rebuilds the
-transaction substitutes the matching operand in the same motion.
-Compose the seal into a signed message, such as the hash of a
-delegated program that emits it. One binding signature anywhere
-in the transaction suffices, whichever input carries the seal,
-because the facts read are transaction-wide. A transaction
-spendable with no signature at all is re-solvable by anyone in
-full and has no immutability for any condition to provide. Choose
-the variant by posture: SEAL_OUTPUTS holds the outputs fixed and
-leaves the input side open, so a later-added input can only raise
-the fee, while SEAL forbids every alteration including that one.
 
 ### SEAL (`0x60`)
 
