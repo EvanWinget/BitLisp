@@ -37,8 +37,9 @@ class DebugMachine:
     """One evaluation, executable task by task.
 
     Attributes: tasks and values are the live stacks, cost the
-    accrued total against max_cost, result the final node once
-    evaluation succeeds, error the BitLispError once it fails.
+    accrued total against max_cost, finished whether evaluation has
+    ended, result the final node once it succeeds, error the
+    BitLispError once it fails.
     """
 
     def __init__(self, program, env, max_cost):
@@ -48,11 +49,7 @@ class DebugMachine:
         self.max_cost = max_cost
         self.result = None
         self.error = None
-        self._done = False
-
-    @property
-    def finished(self):
-        return self._done
+        self.finished = False
 
     def step(self):
         """Executes exactly one task.
@@ -62,7 +59,7 @@ class DebugMachine:
         the task becomes the terminal error state instead of
         propagating.
         """
-        if self._done:
+        if self.finished:
             raise RuntimeError("machine already finished")
         try:
             self._execute(self.tasks.pop())
@@ -75,16 +72,16 @@ class DebugMachine:
                 if self.cost > self.max_cost:
                     raise BitLispError("cost_exceeded", "cost exceeded")
                 self.result = self.values[0]
-                self._done = True
+                self.finished = True
         except BitLispError as exc:
             self.error = exc
-            self._done = True
+            self.finished = True
         except BaseException:
             # An interrupt inside a task can leave the stacks half
             # mutated, a state the consensus machine never exposes.
             # The machine finishes with neither result nor error,
             # poisoned, so no caller can keep stepping it.
-            self._done = True
+            self.finished = True
             raise
 
     def step_over(self):
@@ -93,30 +90,23 @@ class DebugMachine:
         Runs until the task stack is back to one shorter than it
         was, the depth at which the pending task's whole subtree,
         operator application included, has completed. On a task
-        that pushes nothing this is a single step.
+        that pushes nothing this is a single step. A finished
+        machine raises as step does.
         """
-        if self._done:
-            raise RuntimeError("machine already finished")
         target = len(self.tasks) - 1
         self.step()
-        while not self._done and len(self.tasks) > target:
+        while not self.finished and len(self.tasks) > target:
             self.step()
 
     def run(self):
         """Steps until the machine finishes."""
-        while not self._done:
+        while not self.finished:
             self.step()
 
     def _charge(self, amount):
         self.cost += amount
         if self.cost > self.max_cost:
             raise BitLispError("cost_exceeded", "cost exceeded")
-
-    def _accrue(self, amount):
-        # Adds cost without checking the budget. The check rides on
-        # the next charge, the order machine.run keeps, so an
-        # uncharged error raised in between wins over cost_exceeded.
-        self.cost += amount
 
     def _execute(self, task):
         kind = task[0]
@@ -170,5 +160,9 @@ class DebugMachine:
             # top of the value stack.
             new_program = self.values.pop()
             new_env = self.values.pop()
-            self._accrue(costs.APPLY_COST)
+            # The apply cost accrues unchecked. The check rides on
+            # the next charge, the order machine.run keeps, so an
+            # uncharged error raised in between wins over
+            # cost_exceeded.
+            self.cost += costs.APPLY_COST
             self.tasks.append((EVAL, new_program, new_env))
