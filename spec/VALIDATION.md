@@ -366,37 +366,6 @@ a coin committing to several leaves executes one of them in each
 spend, so a `tapleaf` commitment addresses the program the
 counterpart runs in this transaction, not the coin that runs it.
 
-**Guidance for program authors (not consensus).** A loose
-commitment is a loose lock. A specifier at commitment value 0, or
-one committing only to content fields, is matched by any input
-whose prevout data fits, including an input an adversary supplies:
-the argument specifier is chosen by the emitting program, and
-every self specifier is honest by construction, so nothing stops
-a third party from spending an input of their own that fits a
-loose description. A program using the addressed pair or an
-announcement assert to authenticate a specific counterpart can
-rely on it only by committing to that counterpart's identity
-fields, txid or outpoint, once the counterpart is confirmed. A
-program embedded in a coin whose counterpart may still be
-reassembled can only safely address by content fields, and it
-accepts the substitution exposure that choice implies.
-
-The execution-identity fields carry their own two cautions. A
-`tapleaf` commitment identifies a program, not a coin: the same
-leaf grafted into any other tree, under any internal key,
-produces the same leaf hash, so a specifier committing to
-`tapleaf` alone is matched by any input an adversary arranges to
-execute that program. A `merkleRoot` commitment identifies a
-tree, not an output: the same tree placed under a different
-internal key produces the same root, so a specifier committing to
-`merkleRoot` alone is matched by an input whose key path an
-adversary controls. A program that means "this program, in that
-coin" composes an execution-identity bit with the prevout fields
-that pin the coin. The root's value over the leaf field is
-breadth: committing to `merkleRoot` accepts any leaf of a known
-tree, where `tapleaf` alone forces the addressing program to
-enumerate a whitelist of leaves.
-
 **Announcements.** Each ANNOUNCE condition of an input creates the
 announcement (that input, `namespace`, `payload`). An
 ASSERT_ANNOUNCEMENT condition asserts that some single input
@@ -580,12 +549,6 @@ declared cost to be at least the assigned operation's cost-table
 entry. These constraints are what keep validators that predate the
 assignment in consensus with validators that enforce it.
 
-**Policy note (not consensus).** Implementations should treat
-transactions containing unassigned reserved conditions as
-non-standard for relay and mining, in the manner of Bitcoin's
-upgradable NOPs, so that future assignments do not confiscate
-in-flight spends.
-
 ### 7. The fee reserve
 
 The transaction's **fee** is the sum of every input's amount
@@ -626,18 +589,6 @@ This rule is stage 5 work. Its facts read no assembled-transaction
 field, so recombining spends into a different transaction never
 changes an outcome, and the composition guarantee holds for this
 family with no discipline required.
-
-**Guidance for program authors (not consensus).** A signature
-assert commits the signer to the message and the binding data,
-and to nothing else. A program that authorizes its spend with a
-fixed or reusable message lets anyone who has seen one valid
-transaction re-emit that authorization around different effects.
-Sign a commitment to the intended conditions, such as the hash of
-a program whose output is the intended condition list, and bind
-at the precision the protocol needs. ASSERT_SIG_RAW binds
-nothing: a RAW triple, once public, satisfies the same assert in
-every transaction forever. It exists to import externally
-produced attestations, not to authorize spends.
 
 ## Invariants
 
