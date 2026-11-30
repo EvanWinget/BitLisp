@@ -42,11 +42,13 @@ lines.
 | --- | --- |
 | `eval <program> [<solution>]` | run on the reference VM, print the result and the cost |
 | `(<program>)` | a line starting with `(` runs as `eval` |
-| `spend <program> [<solution>]` | the full pipeline against the loaded context: evaluation, condition parsing, validation, printing each condition and the verdict |
+| `spend <program> [<solution>]` | the full pipeline against the loaded context: evaluation, condition parsing, validation, printing each condition and the verdict, run as a witness when a control block is set |
 | `asm <sexpr>` | serialized bytecode hex for the text |
 | `disasm <hex>` | text for the serialized bytecode hex |
 | `tx [<path>]` | load a JSON transaction context, or show the loaded one |
-| `input <n>` | select the transaction input being spent |
+| `input <n>` | select the transaction input being spent, clearing the control block and the annex |
+| `controlblock [<hex> \| off]` | show, set, or clear the control block `spend` runs under |
+| `annex [<hex> \| off]` | show, set, or clear the annex the witness carries under a control block |
 | `maxcost [<n>]` | show or set the cost budget for eval, spend, and debug |
 | `(defun <name> <params> <body>)` | define a named function |
 | `(defun-inline <name> <params> <body>)` | define an inline function |
@@ -187,6 +189,62 @@ cost: 1816 of 11000000000
 bitlisp> asm (+ (q . 2) (q . 3))
 ff10ffff0102ffff010380
 bitlisp> exit
+```
+
+## Spending as a witness
+
+`spend` and `bitlisp-run` run a spend in one of two forms.
+
+The view form is the default. The selected input states its own
+execution identity in the context, the `tapleaf`, `merkle_root`,
+and `internal_key` fields, and the runner takes it as given. Nothing
+checks that the program is what the input's scriptPubKey commits
+to, which is the point: a program still being written runs against
+any context without being committed anywhere first.
+
+The witness form runs the spend as a validator would. It starts
+when a control block is named, with `controlblock` in the REPL or
+`--control-block` on `bitlisp-run`. The runner assembles the
+witness the spend would carry on chain, the solution, the program,
+the program's tree hash as the leaf script, the control block, and
+the annex when one is set, and puts it through every stage a
+validator runs: the control block must make this program a spend of
+the selected input's scriptPubKey, each element must fit the
+10,000-byte bound, and an annex must be asserted by the program.
+The execution identity is read from the control block, so the
+selected input must not state one. A valid spend also prints the
+witness's size in bytes, each of which weighs one weight unit, a
+quarter of a virtual byte.
+
+`bitlisp-commit` prints the control block and the scriptPubKey that
+go together. The anyone-can-spend program `1`, committed alone
+under the nothing-up-my-sleeve key as the `bitlisp-commit "1"`
+example below prints it, spent by a context whose one input carries
+that scriptPubKey and no identity:
+
+```
+$ cat tx.json
+{"version": 2, "locktime": 0,
+ "inputs": [{"txid": "1111111111111111111111111111111111111111111111111111111111111111",
+             "index": 0, "amount": 1000,
+             "script_pubkey": "5120864ac98761331f672c01124a5a08e77402420ff7e471bd38cf5ce354a104a194"}],
+ "outputs": [{"script_pubkey": "00149999999999999999999999999999999999999999", "amount": 600}]}
+$ bitlisp-run 1 "((1 0x00149999999999999999999999999999999999999999 600) (80 400))" tx.json \
+    --control-block d050929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0
+CREATE_OUTPUT script_pubkey=0x00149999999999999999999999999999999999999999 amount=600
+RESERVE_FEE reserve=400
+witness: 112 bytes
+valid: 2 condition(s), cost 1350244 of 11000000000
+```
+
+A control block that does not make the program a spend of the
+input is unusable input, exit 2 and the `error:` prefix, never a
+verdict: base consensus refuses such a spend before any BitLisp
+rule runs, so no error code describes it.
+
+```
+$ bitlisp-run "(q)" tx.json --control-block d050929b74c1a04954b78b4b6035e97a5e078a5a0f28ec96d547bfee9ace803ac0
+error: not a spend of input 0: spent scriptPubKey 5120864ac98761331f672c01124a5a08e77402420ff7e471bd38cf5ce354a104a194 is not the taproot output 512019a1711d0c402084f7e8814adda58a2c37549f8345d69376de4029af191c916c of this control block and leaf
 ```
 
 ## The converter commands
