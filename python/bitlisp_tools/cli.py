@@ -174,10 +174,11 @@ _COMMIT_DOC = """Print what an output committing to a program commits to.
 Prints six lines: the leaf script (the program's tree hash), the
 tapleaf hash under BitLisp's leaf version, the merkle root of the
 leaf's position in its tree, the internal key, the control block a
-spend of the leaf carries, and the taproot scriptPubKey of the
-output. The leaf sits alone in its tree unless --sibling names the
-hashes beside it, at most 128 of them. Under the default internal
-key the output has no key path.
+spend of the leaf carries (its first byte reads d0 or d1, by the
+output key's parity), and the taproot scriptPubKey of the output.
+The leaf sits alone in its tree unless --sibling names the hashes
+beside it, at most 128 of them. Under the default internal key the
+output has no key path.
 
 Exit status 0 on success, 2 when the program does not parse, a hash
 or key is not 32 bytes of hex, there are more than 128 siblings,
@@ -422,7 +423,7 @@ def compile_main(argv=None):
     parser.add_argument(
         "--symbols",
         metavar="PATH",
-        help="write the symbol table as JSON to this path",
+        help="write the symbol table as JSON to this path, under -T as well",
     )
     include_flag(parser)
     _tree_hash_flag(parser, "the hex")
@@ -449,7 +450,8 @@ def curry_main(argv=None):
         action="append",
         default=[],
         metavar="SEXPR",
-        help="a text s-expression value to fix, repeatable, in order",
+        help="a text s-expression value to fix, repeatable, in order "
+        "(with none, the wrapper is still built)",
     )
     _tree_hash_flag(parser, "the hex")
     args = parser.parse_args(argv)
