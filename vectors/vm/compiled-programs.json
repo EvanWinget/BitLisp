@@ -272,6 +272,56 @@
    "expect": {
     "error": "user_raise"
    }
+  },
+  {
+   "name": "shape_check_raises_on_surplus_under_a_function_tree",
+   "program": "ff02ffff01ff02ffff03ff07ffff01ff0880ffff01ff02ff02ffff04ff02ffff04ff05ff8080808080ff0180ffff04ffff01ff12ffff0102ff0580ff018080",
+   "env": "ff15ff0180",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_missing_inner_argument_fails_the_lookup",
+   "program": "ff02ffff03ffff21ff0eff0780ffff01ff0880ffff01ff10ff04ff058080ff0180",
+   "env": "ffff0280ff0380",
+   "expect": {
+    "error": "path_into_atom"
+   }
+  },
+  {
+   "name": "shape_check_empty_list_takes_nil",
+   "program": "ff02ffff03ff01ffff01ff0880ffff01ff010780ff0180",
+   "env": "80",
+   "expect": {
+    "result": "07",
+    "cost": 273
+   }
+  },
+  {
+   "name": "shape_check_empty_list_raises_on_anything_else",
+   "program": "ff02ffff03ff01ffff01ff0880ffff01ff010780ff0180",
+   "env": "ff0180",
+   "expect": {
+    "error": "user_raise"
+   }
+  },
+  {
+   "name": "shape_check_three_lists_pass_together",
+   "program": "ff02ffff03ffff21ff0eff1dff0f80ffff01ff0880ffff01ff10ff04ff09ff0b8080ff0180",
+   "env": "ffff01ff0980ffff02ff0980ff0380",
+   "expect": {
+    "result": "06",
+    "cost": 2725
+   }
+  },
+  {
+   "name": "shape_check_raises_on_surplus_in_the_middle_list",
+   "program": "ff02ffff03ffff21ff0eff1dff0f80ffff01ff0880ffff01ff10ff04ff09ff0b8080ff0180",
+   "env": "ffff01ff0980ffff02ff09ff0980ff0380",
+   "expect": {
+    "error": "user_raise"
+   }
   }
  ]
 }

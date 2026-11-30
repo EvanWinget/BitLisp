@@ -194,7 +194,11 @@ the trigger.
    language surface, landing with unit 9. Landed in unit 9's first
    PR: a parameter list that ends compiles to a nil check at its
    end, a dotted tail is the author's written opt-out as a
-   tapscript drop is, and one closed list costs 20 bytes. A seal does not close
+   tapscript drop is, and one closed list costs 20 to 22 bytes.
+   The check covers the program form's own parameter tree: solution
+   data a program hands whole to a function that destructures it
+   is not checked, and a named parameter no path reads is still
+   the spender's to choose. A seal does not close
    this: seals commit to the transaction's outputs, non-witness
    data, and read no witness byte.
 

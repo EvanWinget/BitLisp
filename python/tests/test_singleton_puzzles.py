@@ -493,6 +493,26 @@ def test_even_amount_raises():
     assert run_error(SINGLETON, sol) == "user_raise"
 
 
+def with_surplus(node):
+    """The proper list with one more item after its last."""
+    return proper_list(*iter_proper_list(node), b"\x01")
+
+
+def surplus_in_inner_solution():
+    items = list(iter_proper_list(SOL1))
+    items[8] = with_surplus(items[8])
+    return proper_list(*items)
+
+
+def test_solution_shapes_are_closed():
+    # Both programs take closed parameter lists, so one more item
+    # after the wrapper's last argument, or after the inner
+    # program's, raises. Under open lists either spend would run
+    # unchanged, carrying bytes a relay could rewrite.
+    assert run_error(SINGLETON, with_surplus(SOL1)) == "user_raise"
+    assert run_error(SINGLETON, surplus_in_inner_solution()) == "user_raise"
+
+
 TRUNCATED_VERSION = proper_list(
     b"\x02\x00\x00", tx_fields(LAUNCH)[1][0], tx_fields(LAUNCH)[1][1][0], b"\x00" * 4
 )
@@ -682,6 +702,8 @@ def vm_cases():
         ),
         "malformed_launcher_outpoint_unspendable": (MALFORMED, SOL1),
         "truncated_version_field": (SINGLETON, truncated_solution()),
+        "surplus_after_the_last_argument": (SINGLETON, with_surplus(SOL1)),
+        "surplus_in_the_inner_solution": (SINGLETON, surplus_in_inner_solution()),
     }
 
 

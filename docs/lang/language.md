@@ -64,9 +64,14 @@ the transaction without invalidating it. A closed list leaves no
 room after the last parameter for such bytes. It checks shape
 only: a named parameter the body never reads is still the
 spender's to choose, and a program that names one should assert it
-or leave it out. Only the program's own tree is checked. A
-function's arguments are built by its call site, whose arity the
-compiler has already checked.
+or leave it out.
+
+Only the program's own tree is checked. A function's parameter tree
+compiles no check, so a function that destructures an argument
+takes apart whatever its call site passes. When that is solution
+data handed on whole, as in `(program (X ARGS) (defun g ((A B)) ...)
+(g ARGS))`, anything after `B` goes unread. Name the pieces in the
+program's own tree instead, where the check sees them.
 
 ## defun
 
@@ -382,7 +387,10 @@ puts the main expression behind its shape check,
 where `<end>` is the path at which the list ends, or `(any <end>
 ...)` over several ends in the order the arguments are written.
 Anything but nil there selects the raise. One closed list adds 20
-bytes to the program and a second adds six more. Functions, inline
+bytes to the program, or 22 once it is long enough that its end
+path takes a second byte, past six parameters, or five when the
+program has functions. A second list adds six bytes under `any`,
+and each list after that two or three. Functions, inline
 functions, and constants the body never mentions are pruned, so
 scratch definitions cost nothing. Only reachable definitions compile at all, so an error
 inside an unreached body surfaces the first time a program reaches
@@ -452,8 +460,9 @@ nothing forces a change. The deliberate differences:
 - Call arity is checked at compile time.
 - A closed parameter list on the program form compiles to a
   solution shape check, where Chialisp binds the names and ignores
-  whatever follows them. Surplus solution bytes are tolerated only
-  where the author writes an open tail.
+  whatever follows them. An open tail is how an author accepts
+  surplus there. Function parameter trees stay unchecked, as in
+  Chialisp.
 - `defconstant` evaluates its value at compile time on the
   reference VM, cost-budgeted, where classic Chialisp quotes the
   value verbatim. This is the modern dialect's `defconst` behavior

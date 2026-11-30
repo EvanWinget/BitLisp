@@ -355,13 +355,49 @@ def test_shape_check_of_a_curried_program_falls_on_the_solution():
 
 
 def test_function_parameter_lists_compile_no_check():
-    # Only the program's own list reads the solution. A function's
-    # arguments are built by its call site, whose arity the compiler
-    # already checked.
+    # Only the program's own tree is checked.
     program, _, _ = _run_program("(program ALL (defun pick (A B) A) (pick 1 2))")
     assert disassemble(program) == (
         "(a (q 2 2 (c 2 (c (q . 1) (c (q . 2) ())))) (c (q . 5) 1))"
     )
+
+
+def test_function_destructuring_of_solution_data_is_unchecked():
+    # The limit of the check, pinned so it is never mistaken for
+    # coverage: a function that destructures an argument takes apart
+    # whatever its call site passes, and solution data handed on
+    # whole keeps its surplus unread. The same list named in the
+    # program's own tree is checked.
+    passed_whole = "(program (X ARGS) (defun g ((A B)) (+ A B)) (g ARGS))"
+    _, _, result = _run_program(passed_whole, "(1 (2 3 99 99))")
+    assert result == int_to_atom(5)
+    named = compile_program("(program (X (A B)) (+ A B))")[0]
+    assert run(named, assemble("(1 (2 3))"), BUDGET)[1] == int_to_atom(5)
+    assert _run_error(named, "(1 (2 3 99 99))") == "user_raise"
+
+
+def test_pin_shape_check_three_ends_share_one_any():
+    program, _, result = _run_program(
+        "(program ((A B) (C D) E) (+ A C E))", "((1 9) (2 9) 3)"
+    )
+    assert disassemble(program) == "(a (i (any 14 29 15) (q 8) (q 16 4 9 11)) 1)"
+    assert result == int_to_atom(6)
+
+
+def test_shape_check_rejects_surplus_under_a_function_tree():
+    program, _ = compile_program("(program (X) (defun double (N) (* 2 N)) (double X))")
+    assert _run_error(program, "(21 1)") == "user_raise"
+    assert _run_error(program, "()") == "path_into_atom"
+
+
+def test_shape_check_end_path_grows_past_six_parameters():
+    # Six parameters end at path 127, one byte. A seventh ends at
+    # 255, which takes two, so the check costs 22 bytes instead of 20.
+    six = compile_program("(program (A B C D E F) 7)")[0]
+    seven = compile_program("(program (A B C D E F G) 7)")[0]
+    bare = len(serialize(compile_program("(program ALL 7)")[0]))
+    assert len(serialize(six)) - bare == 20
+    assert len(serialize(seven)) - bare == 22
 
 
 # Compile-and-run: language constructs against the reference VM.
