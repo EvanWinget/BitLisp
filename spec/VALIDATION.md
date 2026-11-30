@@ -343,29 +343,6 @@ Consequences, each pinned by vectors:
 - Two independently balanced groups of inputs stay balanced when
   spent together, even when their records collide.
 
-**Binding stability.** Every committed field carries a
-recombination-stability class:
-
-| committed field | knowable before the creating transaction exists | survives reassembly of an unconfirmed creator |
-| --- | --- | --- |
-| `amount` | yes | yes |
-| `scriptPubKey` | yes | yes |
-| creating txid | no | no |
-| `outpoint` | no | no |
-| `tapleaf` | yes | yes |
-| `merkleRoot` | yes | yes |
-
-For an input whose creating transaction is confirmed, every field
-is fixed and any mode is safe. The classes separate content, which
-a program written before its counterpart exists can commit to,
-from location, which exists only once the creating transaction is
-final. The execution-identity fields are content: a leaf hash and
-a tree root are computable from scripts alone, before any
-transaction exists. They are also per-spend rather than per-coin:
-a coin committing to several leaves executes one of them in each
-spend, so a `tapleaf` commitment addresses the program the
-counterpart runs in this transaction, not the coin that runs it.
-
 **Announcements.** Each ANNOUNCE condition of an input creates the
 announcement (that input, `namespace`, `payload`). An
 ASSERT_ANNOUNCEMENT condition asserts that some single input
