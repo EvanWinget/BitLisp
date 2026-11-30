@@ -40,8 +40,8 @@ read:
 | `puzzles/` | 600 | benchmark programs written in the authoring language |
 | `docs/` | 6,200 | the reasons: decision records, the evaluation, the plan. [docs/README.md](docs/README.md) indexes them |
 
-Every area has a target size set from how much a careful reviewer
-reads, and several are still above theirs. `ci/lint/size_budget.py`
+Every area has a target size. The core's is 4,500 lines, three
+days of careful reading, and it is still above that. `ci/lint/size_budget.py`
 holds each area to a ceiling that only moves down until the target
 is met, and `python3 ci/lint/size_budget.py --report` prints where
 each stands.

@@ -2,11 +2,16 @@
 """Holds each area of the repository to a size a reviewer can read.
 
 Each area has a target and a ceiling, in lines. The target is what
-the area should be, set from how much a careful reviewer reads:
-about 300 lines an hour, five hours a day. The specification and
-the reference implementation together are three and a half days,
-the compiler one long sitting. The ceiling is where the area stands
-while it is brought down to its target, and only ever moves down.
+the area should be. The core's is set from what a reviewer is asked
+to give: three days to read everything needed to judge the
+proposal, the specification and the reference implementation, at
+300 lines an hour of careful reading and five hours a day, 4,500
+lines. That sits between what Bitcoin Core has merged for a script
+language (Miniscript, about 3,100 lines) and what its reviewers
+have called too much (a 41,000-line diff). The compiler's is two
+sittings of 400 lines. The other targets are provisional. The
+ceiling is where an area stands while it is brought down to its
+target, and only ever moves down.
 
 Every tracked file counts except vendored third-party material and
 vector data: a file matching no named area lands in the last one,
@@ -25,14 +30,13 @@ import sys
 
 SLACK = 100
 
-# (area, git pathspecs, target, ceiling). The first two rows are
-# everything a reader must hold to judge the proposal. The compiler
-# is counted again inside the authoring tools, with its own limits.
+# (area, git pathspecs, target, ceiling). The core is everything a
+# reader must hold to judge the proposal. The compiler is counted
+# again inside the authoring tools, with its own limits.
 BUDGETS = (
-    ("specification", ("spec/*.md",), 2500, 2900),
-    ("reference implementation", ("python/bitlisp/*.py",), 2750, 3300),
+    ("core: spec and reference", ("spec/*.md", "python/bitlisp/*.py"), 4500, 6150),
     ("authoring tools", ("python/bitlisp_tools/*.py",), 3000, 3900),
-    ("the compiler alone", ("python/bitlisp_tools/compiler.py",), 1000, 1300),
+    ("the compiler alone", ("python/bitlisp_tools/compiler.py",), 800, 1300),
     ("puzzles", ("puzzles/*",), 700, 700),
     ("tests", ("python/tests/*.py",), 8000, 10400),
     ("harnesses", ("tools/*.py", "ci/lint/*.py"), 2250, 3050),
