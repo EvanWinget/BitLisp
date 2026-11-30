@@ -392,19 +392,12 @@ mapping's question (COSTS.md section 9). No rule in this document
 grants, extends, or shares a budget: budgets are per input, and no
 other input's spending affects them.
 
-Every charge is stage 1 work, and the scope is structural. The
-amount charged is a function of the condition alone: the value
-its cost line in `spec/CONDITIONS.md` states, or, for rule 6's
-reserved tier, the declared cost. It never reads another
-condition, another input, an output slot, or an
-assembled-transaction quantity. The
-composition guarantee forces this scope: a charge that read
-cross-input or transaction-wide data could grow under
-concatenation and burst a budget that fit before the merge, so
-two valid transactions would not compose. There is no free tier:
-the first condition charges like every other. There is no count
-cap: the budget is the only bound on how many conditions an input
-carries, so condition count is priced, never capped.
+Every charge is stage 1 work. The amount charged is a function of
+the condition alone: the value of the constant its cost line in
+`spec/CONDITIONS.md` names, stated in COSTS.md section 10, or, for
+rule 6's reserved tier, the declared cost. There is no free tier
+and no count cap: the budget is the only bound on how many
+conditions an input carries.
 
 Conditions charge in list order, the emitted order, and the list
 is consumed element by element: the shape of the tail after
@@ -422,40 +415,10 @@ budget covers the charge. A reserved condition charges exactly its declared
 cost, after the declared cost's own checks including rule 6's
 floor.
 
-Consequences, each pinned by vectors:
-
-- Within one condition, every encoding defect wins over
-  `cost_exceeded`: a malformed condition is rejected with its own
-  error even under a zero budget.
-- Across conditions, an earlier condition's charge precedes a
-  later condition's checks and the tail's list-shape check: when
-  the budget dies at condition k, no defect of condition k+1 and
-  no improperness of the tail after condition k is ever reported.
-- A point-derivation defect is reported only when the budget
-  covers the derivation entry's charge, and `cost_exceeded`
-  otherwise.
-- The empty condition list charges nothing and satisfies any
-  budget, including zero.
-- Every occurrence charges individually, under rule 4's
-  accounting sentence: identical conditions charge identically
-  and separately, and a condition's charge never depends on what
-  else the list contains.
-
 Charging completes during the stage 1 parse, before any later
-stage runs. A spend whose charges burst its budget therefore
-performs no claim matching (rule 1), no ledger or announcement
-work (rule 3), no fee summation (rule 7), no seal derivation and
-no other assert evaluation (rule 2's assert clause), and no
-signature verification (rule 8): later-stage work runs only on
-inputs that have already paid for their conditions. An
-implementation must preserve this order. Deferring charges past
-later-stage work performs unpaid work under a small budget, the
-same validation denial-of-service class as the soundness rules of
-COSTS.md sections 5 and 8.
-
-The per-entry cost values are stated in each vocabulary entry's
-cost line in `spec/CONDITIONS.md`, and the constants, with their
-provisional status, in COSTS.md section 10.
+stage runs, and an implementation must preserve this order:
+later-stage work runs only on inputs that have already paid for
+their conditions.
 
 ### 6. Reserved conditions
 
