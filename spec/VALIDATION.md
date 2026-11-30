@@ -47,23 +47,12 @@ A transaction is:
   32-byte merkle root of the spending path, and `internalKey`, the
   32-byte x-only internal key the control block carries, and, when
   its witness carries an annex, `annexHash`, the 32-byte
-  `sha_annex` digest of BIP341 over it, absent otherwise. Base
-  consensus authenticates all three during every script-path
-  spend, hashing the revealed leaf into `tapleaf`, combining it
-  with the control block's path into `merkleRoot`, lifting
-  `internalKey` to a curve point, and checking the tweak of that
-  point by that root against the spent scriptPubKey, so the triple
-  is witness data the spender chooses but cannot forge. This
-  document takes the triple as authenticated and derives nothing
-  from it: no rule recomputes the scriptPubKey from the key and
-  the root. Rule 3's specifiers read `tapleaf` and `merkleRoot`,
-  the self assert family of `spec/CONDITIONS.md` reads
-  `internalKey`, `merkleRoot`, and `annexHash`, and no specifier
-  reads `internalKey` or `annexHash`. Only conditions reach these fields: an input
-  without a condition list, whether a non-BitLisp input or a
-  BitLisp spend whose evaluation has not yet produced one, may
-  carry the triple and `annexHash` or not, and no rule reads them
-  from either.
+  `sha_annex` digest of BIP341 over it, absent otherwise. This
+  document takes the triple as authenticated, as SPEC.md section
+  2.3 states, and derives nothing from it: no rule recomputes the
+  scriptPubKey from the key and the root. No rule reads these
+  fields from an input without a condition list, which may carry
+  them or not.
 - `outputs`, an ordered list of slots. Each slot's content is the
   pair (`scriptPubKey`, `amount`). Slots are addressed by index.
 
@@ -155,23 +144,7 @@ Every rule and every vocabulary entry must preserve this
 property. A vocabulary entry whose assert reads a fact that a
 concatenation satisfying these hypotheses can falsify, such as an
 upper bound on a quantity that concatenation sums or an exact
-count, must not be defined. The seal family is the sole
-exception, and it is excluded by hypothesis rather than
-grandfathered: a seal's meaning is that the transaction must not
-be altered, a demand with no composition-safe shape, so its
-entries scope this guarantee instead of breaking it. A sealed
-transaction declares itself unbatchable, and a wallet detects the
-declaration from the seal opcodes alone before attempting a
-batch. The same-type hypothesis is Bitcoin's own constraint, not
-a new one: a transaction has a single locktime field, so
-height-locked and time-locked spends cannot share any transaction
-on the network today. The message ledger of rule 3 preserves this
-guarantee arithmetically: concatenation adds the two ledgers, and
-sums of zeros are zero. The fee reserve of rule 7 preserves it
-the same way: fees are non-negative and sum under concatenation,
-reserves sum, so two covered reserves concatenate into a covered
-reserve. Relaxing this paragraph changes what wallets may
-safely batch and requires a recorded design decision.
+count, must not be defined.
 
 ## Validation stages
 
@@ -215,41 +188,16 @@ if C is contained in O as a multiset: for every distinct pair p, the
 number of claims equal to p is at most the number of slots whose
 content equals p. Violation is the error `unsatisfied_output_claim`.
 
-Equivalently: there must exist an assignment of claims to output
-slots such that every claim maps to a slot with equal content and no
-slot is assigned twice. Multiset containment and the existence of
-such an injective assignment are the same condition here because a
-claim matches a slot only by equality.
-
 A claim matches a slot only by byte-exact equality of `scriptPubKey`
 and numeric equality of `amount`. No rule in this document may
 introduce a claim that matches by range, prefix, or any predicate
-other than equality. Relaxing this sentence is a change to the
-validator's algorithmic class and requires a recorded design
-decision.
-
-Slots not consumed by any claim are unconstrained by this rule.
-Rule 2 states the coexistence consequences.
-
-This rule is stage 4 work: its outcome depends on every BitLisp
-input's claims and every output slot, so it is re-checked when
-spends are recombined into a different transaction.
+other than equality.
 
 ### 2. Mixed-transaction rule
 
 This rule performs no computation and defines no error. It states
 what the rest of this document must leave unconstrained, and it
 binds future rules exactly as it binds the current ones.
-
-A transaction may contain inputs that are not BitLisp inputs. They
-produce no conditions, and no rule examines them beyond their
-contribution to the transaction view. A transaction may contain
-output slots that no claim consumes. Unconsumed slots are
-unconstrained. Rule 1 states this for output claims, and this rule
-extends it to every claim kind a future rule may define.
-
-A transaction with no BitLisp inputs is subject to no rule in this
-document.
 
 A transaction is valid under this document if and only if every
 condition of every BitLisp input is well-formed (the encoding
@@ -328,21 +276,6 @@ whose ledger does not balance is invalid, with the error
 `unbalanced_message`. The announcements below are asserts and are
 checked as asserts, not through the ledger.
 
-Consequences, each pinned by vectors:
-
-- k identical ASSURE conditions require exactly k identical
-  REQUIRE conditions, and the reverse. One ASSURE cannot satisfy
-  two REQUIRE conditions.
-- An ASSURE and a REQUIRE may come from the same input, including
-  one input carrying both halves of its own pair.
-- The ledger is a sum, so input order and condition order never
-  affect the outcome.
-- An ASSURE whose requirer specifier matches no input's self
-  specifier can never balance, because only a REQUIRE from a
-  matching input produces the equal record.
-- Two independently balanced groups of inputs stay balanced when
-  spent together, even when their records collide.
-
 **Announcements.** Each ANNOUNCE condition of an input creates the
 announcement (that input, `namespace`, `payload`). An
 ASSERT_ANNOUNCEMENT condition asserts that some single input
@@ -354,10 +287,6 @@ it reads a fact of the transaction view, consumes nothing, and any
 number of asserts may read the same announcement. An announcement
 no assert reads constrains nothing. Violation is the error
 `unsatisfied_announcement_assert`.
-
-This rule is stage 4 work: records and announcements combine data
-across inputs, so outcomes change when spends are recombined into
-a different transaction.
 
 ### 4. Duplicates and multiplicity
 
@@ -439,14 +368,10 @@ count, any shapes, including pairs.
 No semantics are enforced. A reserved condition constrains nothing
 about the transaction.
 
-This rule is stage 1 work: it reads nothing beyond the condition
-itself.
-
 A future assignment of a reserved opcode must only tighten validity,
 must keep charging exactly the declared cost, and must require the
 declared cost to be at least the assigned operation's cost-table
-entry. These constraints are what keep validators that predate the
-assignment in consensus with validators that enforce it.
+entry.
 
 ### 7. The fee reserve
 
@@ -465,10 +390,6 @@ can reach fails the comparison like any other. A transaction with
 no fee reserve satisfies this rule: the fee is at least the empty
 sum.
 
-This rule is stage 4 work: the fee reads every input's amount and
-every output slot's amount, so the outcome changes when spends
-are recombined into a different transaction.
-
 ### 8. Signature asserts
 
 Each condition of the signature assert family of
@@ -483,11 +404,6 @@ These asserts follow rule 4's classification: every occurrence is
 checked individually, and identical occurrences within one input
 hold or fail together, because the fact reads only values every
 such occurrence shares.
-
-This rule is stage 5 work. Its facts read no assembled-transaction
-field, so recombining spends into a different transaction never
-changes an outcome, and the composition guarantee holds for this
-family with no discipline required.
 
 ## Invariants
 
