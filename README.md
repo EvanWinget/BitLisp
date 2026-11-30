@@ -4,33 +4,46 @@ An executable specification for a Bitcoin Script successor: a CLVM-derived
 predicate VM plus a condition vocabulary and validation layer,
 committed under a new taproot leaf version.
 
-Status: Phase 1 (VM core via CLVM intersection) complete as of
-2026-07-29, Phase 2 (the condition layer and the validation spec)
-complete as of 2026-08-09. The evaluator core, the complete v0
-operator table, the 26-entry condition vocabulary, and all eight
-validation rules are normative and implemented, pinned by the
-vector corpus, with the VM diffed against both oracle wheels with
-zero unexplained divergence and every condition-layer cost
-constant provisional pending the Phase 4 measurements. Phase 3
-(the execution front end, authoring language, and compiler) is
-underway: the front end shipped as of 2026-08-15 (assembler,
-disassembler, single-spend runner, and a REPL with a stepping
-debugger), and the language core landed the same week (the v0
-authoring language and its compiler). Nothing here is
+Status: the VM, the condition vocabulary, the validation rules, and
+the commitment scheme are specified and implemented, pinned by the
+vector corpus, with the VM diffed against two oracle
+implementations. Cost constants are provisional. Nothing here is
 consensus-ready. The phased plan is in
 [docs/execution-plan.md](docs/execution-plan.md).
 
-## Layout
+## Reading the project
 
-| Path | Contents |
-| --- | --- |
-| `spec/` | The specification. `SPEC.md` (architecture), `VM.md` (evaluator), `CONDITIONS.md` (condition vocabulary), `VALIDATION.md` (condition validation rules), `COSTS.md` (cost model) |
-| `python/bitlisp/` | Python reference implementation, the executable spec artifact |
-| `python/bitlisp_tools/` | Authoring-side front end: assembler, disassembler, the v0 language compiler, single-spend runner, and the REPL with its stepping debugger. Tooling, not consensus |
-| `vectors/` | Test vector corpus: `vm/`, `conditions/`, `validation/`, plus `upstream/` for vendored Chia vectors |
-| `tools/` | Vector runner, corpus generators, measurement tooling |
-| `ci/` | Lint tooling with pinned versions |
-| `docs/` | Evaluation doc, execution plan, the VM record and the condition record (divergence tables, oracle provenance, design decisions), essay drafts |
+Judging the proposal takes two directories, about 6,150 lines.
+Each specification document has the modules that implement it
+beside it, and they are meant to be read together, in this order:
+
+| specification | lines | implemented by | lines |
+| --- | --- | --- | --- |
+| `spec/SPEC.md`, how a program is committed and spent | 309 | `commitment.py`, `spend.py` | 342 |
+| `spec/VM.md`, the evaluator and its operators | 498 | `machine.py`, `operators.py`, `serialize.py`, `sexp.py`, `secp256k1.py` | 1,115 |
+| `spec/CONDITIONS.md`, what a program may demand of its transaction | 894 | `conditions.py` | 911 |
+| `spec/VALIDATION.md`, how those demands are checked | 788 | `validation.py`, `tx.py` | 626 |
+| `spec/COSTS.md`, the cost model | 401 | `costs.py` | 104 |
+
+The modules are in `python/bitlisp/`, with `errors.py` and the
+package's exports making up the rest.
+
+Everything else is evidence or tooling, there to be run more than
+read:
+
+| path | lines | role |
+| --- | --- | --- |
+| `vectors/` | data | the test vector corpus, the source of truth for behavior, its case shapes in [vectors/README.md](vectors/README.md) |
+| `python/tests/` | 10,300 | unit tests and property-based invariants |
+| `tools/` | 2,900 | the vector runner, the differential harnesses against the oracles, the mutation harness. The vendored Bitcoin Core test framework under `tools/oracle/` is not counted |
+| `python/bitlisp_tools/` | 3,850 | authoring tools: the compiler, the REPL and debugger, the single-spend runner. Not consensus |
+| `puzzles/` | 600 | benchmark programs written in the authoring language |
+| `docs/` | 6,200 | the reasons: decision records, the evaluation, the plan. [docs/README.md](docs/README.md) indexes them |
+
+Every tracked file outside vendored material and vector data
+counts toward a line ceiling that `ci/lint/size_budget.py`
+enforces, so growth past a ceiling is an edit a reviewer sees.
+`python3 ci/lint/size_budget.py --report` prints current sizes.
 
 ## Running the suite
 
