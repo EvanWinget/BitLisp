@@ -72,36 +72,20 @@ def disassemble(node, rename=None):
     stack = [(_NODE, node, False)]
     while stack:
         kind, current, operator_position = stack.pop()
-        if kind == _NODE:
-            if isinstance(current, bytes):
-                pieces.append(_atom_text(current, operator_position))
-            elif isinstance(current, tuple) and len(current) == 2:
-                name = rename(current) if rename is not None else None
-                if name is not None:
-                    pieces.append(name)
-                    continue
-                pieces.append("(")
-                stack.append((_TAIL, current[1], False))
-                stack.append((_NODE, current[0], True))
-            else:
-                raise ValueError(f"not a node: {current!r}")
-        elif isinstance(current, bytes):
-            if current == b"":
-                pieces.append(")")
-            else:
-                pieces.append(" . ")
-                pieces.append(_atom_text(current, False))
-                pieces.append(")")
+        if isinstance(current, bytes):
+            text = _atom_text(current, operator_position)
         elif isinstance(current, tuple) and len(current) == 2:
-            name = rename(current) if rename is not None else None
-            if name is not None:
-                pieces.append(" . ")
-                pieces.append(name)
-                pieces.append(")")
-                continue
-            pieces.append(" ")
-            stack.append((_TAIL, current[1], False))
-            stack.append((_NODE, current[0], False))
+            text = rename(current) if rename is not None else None
         else:
             raise ValueError(f"not a node: {current!r}")
+        if kind == _TAIL and current == b"":
+            pieces.append(")")
+        elif text is not None:
+            pieces.append(text if kind == _NODE else f" . {text})")
+        else:
+            # A pair printed in full: as a node it opens a list, and
+            # as a tail it continues the list it is the rest of.
+            pieces.append("(" if kind == _NODE else " ")
+            stack.append((_TAIL, current[1], False))
+            stack.append((_NODE, current[0], kind == _NODE))
     return "".join(pieces)

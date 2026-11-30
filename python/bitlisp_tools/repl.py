@@ -1,23 +1,8 @@
 """The interactive REPL with the stepping debugger.
 
-Evaluation:
-    eval <program> [<solution>]    run on the reference VM
+A line is a command, or one of these:
+
     (<program>)                    a bare s-expression runs as eval
-    spend <program> [<solution>]   the full spend pipeline against
-                                   the loaded transaction context
-    asm <sexpr>                    serialized bytecode hex for text
-    disasm <hex>                   text for serialized bytecode hex
-
-Transaction context:
-    tx [<path>]                    load a JSON context, or show it
-    input <n>                      select the input being spent
-    controlblock [<hex> | off]     show, set, or clear the control
-                                   block spend runs under
-    annex [<hex> | off]            show, set, or clear the annex the
-                                   witness carries
-    maxcost [<n>]                  show or set the cost budget
-
-Definitions:
     (defun <name> <params> <body>)
                                    define a named function
     (defun-inline <name> <params> <body>)
@@ -26,37 +11,11 @@ Definitions:
                                    evaluated at declaration
     (include "<file>")             splice a declaration file from
                                    the include search path
-    def <name> <sexpr>             bind a name to a parsed node
-    undef <name>                   remove a definition or binding
-    defs                           list definitions and bindings
-    compile <expr>                 show an expression's compiled tree
-    sym <path>                     load a bitlisp-compile symbol file
+    ; <text>                       a comment
 
-Currying and identity:
-    curry <program> <value> ...    fix the values into the program,
-                                   printing the curried program
-    uncurry <program>              split a curried program back into
-                                   program and fixed values
-    treehash <program>             the program's tree hash
-
-Debugger:
-    debug <program> [<solution>]   open a stepping session
-    step                           execute one task, show the stacks
-    next                           step over: the pending task's
-                                   whole subtree
-    cont                           continue: run to the result
-    trace                          run to the result showing every
-                                   step
-    abort                          discard the session
-
-Session:
-    source <path>                  run commands from a file
-    help [<command>]               this table, or one command
-    exit, quit, EOF                leave
-
-Lines starting with ; are comments. Definitions substitute only
-where a bare symbol would otherwise be unknown, so a binding can
-never change the meaning of text that already parses.
+Definitions substitute only where a bare symbol would otherwise be
+unknown, so a binding can never change the meaning of text that
+already parses.
 
 The same rule shapes the compiler surface: eval, spend, and debug
 read their text as raw VM syntax first, and only text the reader
@@ -65,17 +24,25 @@ session's declarations, the condition constants included. A
 program's solution is always data and never compiles.
 """
 
-import argparse
 import cmd
+import contextlib
 import functools
 import json
 import os
 import re
 import sys
+import textwrap
 
 from bitlisp import BitLispError, deserialize, run, serialize
 from bitlisp.sexp import NIL, is_pair
 
+from .cli import (
+    UNUSABLE_INPUT,
+    command_parser,
+    include_flag,
+    input_flag,
+    max_cost_flag,
+)
 from .compiler import (
     CONDITION_CONSTANTS,
     DECLARATION_KEYWORDS,
@@ -105,12 +72,7 @@ from .reader import (
     definable,
     tokenize,
 )
-from .runner import (
-    DEFAULT_MAX_COST,
-    ContextError,
-    load_context,
-    report_spend,
-)
+from .runner import DEFAULT_MAX_COST, load_context, report_spend
 from .stepper import APPLY_OP, EVAL, DebugMachine
 
 _HISTORY_LENGTH = 2000
@@ -147,12 +109,13 @@ def _hex_text(value):
     return "off" if value is None else value.hex()
 
 
-def _survives(method):
+def _survives(method, verdict="invalid"):
     """Command errors print and return to the prompt, never exit.
 
     The taxonomy matches the one-shot commands: a consensus verdict
     prints as invalid with its pinned code, unusable input prints
-    as error.
+    as error. A command refuses its own arguments the same way, by
+    raising ValueError with the line to print.
     """
 
     @functools.wraps(method)
@@ -160,15 +123,8 @@ def _survives(method):
         try:
             return method(self, arg)
         except BitLispError as exc:
-            print(f"invalid: {exc.code}: {exc}")
-        except (
-            CompileError,
-            ContextError,
-            ParseError,
-            OSError,
-            RecursionError,
-            ValueError,
-        ) as exc:
+            print(f"{verdict}: {exc.code}: {exc}")
+        except UNUSABLE_INPUT as exc:
             print(f"error: {exc}")
         except KeyboardInterrupt:
             # An interrupt cancels the command. A stepping command
@@ -181,6 +137,12 @@ def _survives(method):
                 print("debug session discarded")
 
     return wrapper
+
+
+def _converts(method):
+    """A converter issues no spend verdict, so a consensus rejection
+    of its input is unusable input, the prefix bitlisp-asm prints."""
+    return _survives(method, verdict="error")
 
 
 class BitLispShell(cmd.Cmd):
@@ -254,7 +216,7 @@ class BitLispShell(cmd.Cmd):
                         symbol.offset,
                     )
             program, table = compile_expression(nodes[0], self.defs, self.include_paths)
-            self._register_symbols(table)
+            self.symbols.update(table["functions"])
             nodes = [program, *nodes[1:]]
         return nodes
 
@@ -268,22 +230,11 @@ class BitLispShell(cmd.Cmd):
         (program,) = self._forms(arg, what, "one program", 1, 1, "the argument")
         return program
 
-    def _register_symbols(self, table):
-        for key, entry in table["functions"].items():
-            self.symbols[key] = entry
-
-    def _node_text(self, node):
-        # The one rendering seam: every node the shell displays
-        # passes through here. The debugger branches off through
-        # _debug_text, where the symbol table renames compiled
-        # function bodies. Everything else prints canonical text, so
-        # results, definitions, and disasm output stay assemblable.
-        return disassemble(node)
-
     def _debug_text(self, node):
-        if not self.symbols:
-            return self._node_text(node)
-        return disassemble(node, rename=self._symbol_name)
+        """A node as the debugger shows it, a compiled function body
+        reading as its source name. Every other display is plain
+        disassemble, canonical text that stays assemblable."""
+        return disassemble(node, rename=self._symbol_name if self.symbols else None)
 
     def _symbol_name(self, node):
         entry = self.symbols.get(tree_hash(node).hex())
@@ -296,7 +247,7 @@ class BitLispShell(cmd.Cmd):
         """eval <program> [<solution>]: run on the reference VM."""
         program, solution = self._programs(arg, "eval")
         cost, result = run(program, solution, self.max_cost)
-        print(self._node_text(result))
+        print(disassemble(result))
         print(f"cost: {cost} of {self.max_cost}")
 
     @_survives
@@ -304,14 +255,12 @@ class BitLispShell(cmd.Cmd):
         """spend <program> [<solution>]: the full spend pipeline
         against the loaded transaction context, as a witness when a
         control block is set."""
-        if self.context is None:
-            print("error: no transaction context loaded, use tx <path>")
-            return
+        context = self._loaded_context()
         program, solution = self._programs(arg, "spend")
         lines = report_spend(
             program,
             solution,
-            self.context,
+            context,
             self.input_index,
             self.max_cost,
             self.control_block,
@@ -320,27 +269,15 @@ class BitLispShell(cmd.Cmd):
         for line in lines:
             print(line)
 
-    @_survives
+    @_converts
     def do_asm(self, arg):
         """asm <sexpr>: serialized bytecode hex for the text."""
-        try:
-            line = serialize(assemble(arg, self.names)).hex()
-        except BitLispError as exc:
-            # A converter issues no spend verdict, so its rejection
-            # is unusable input, the same prefix bitlisp-asm prints.
-            print(f"error: {exc.code}: {exc}")
-            return
-        print(line)
+        print(serialize(assemble(arg, self.names)).hex())
 
-    @_survives
+    @_converts
     def do_disasm(self, arg):
         """disasm <hex>: text for the serialized bytecode hex."""
-        try:
-            node = deserialize(bytes.fromhex(arg.strip()))
-        except BitLispError as exc:
-            print(f"error: {exc.code}: {exc}")
-            return
-        print(self._node_text(node))
+        print(disassemble(deserialize(bytes.fromhex(arg.strip()))))
 
     # Transaction context.
 
@@ -362,6 +299,11 @@ class BitLispShell(cmd.Cmd):
             f"input {self.input_index} selected"
         )
 
+    def _loaded_context(self):
+        if self.context is None:
+            raise ValueError("no transaction context loaded, use tx <path>")
+        return self.context
+
     def _load_context(self, path):
         with open(path) as handle:
             self.context = load_context(json.load(handle))
@@ -379,13 +321,10 @@ class BitLispShell(cmd.Cmd):
     def do_input(self, arg):
         """input <n>: select the transaction input being spent,
         clearing the control block and the annex."""
-        if self.context is None:
-            print("error: no transaction context loaded, use tx <path>")
-            return
+        inputs = self._loaded_context().inputs
         index = int(arg.strip())
-        if not 0 <= index < len(self.context.inputs):
-            print(f"error: input {index} out of range")
-            return
+        if not 0 <= index < len(inputs):
+            raise ValueError(f"input {index} out of range")
         self._select_input(index)
 
     @_survives
@@ -411,8 +350,7 @@ class BitLispShell(cmd.Cmd):
         if text:
             budget = int(text)
             if budget < 0:
-                print("error: the budget cannot be negative")
-                return
+                raise ValueError("the budget cannot be negative")
             self.max_cost = budget
         print(f"maxcost: {self.max_cost}")
 
@@ -429,27 +367,20 @@ class BitLispShell(cmd.Cmd):
         include line restores the session whole, applying nothing."""
         tree = parse_source(line)
         if declaration_keyword(tree) == "include":
-            snapshot = (
-                dict(self.defs.functions),
-                dict(self.defs.inlines),
-                dict(self.defs.constants),
-                set(self.loaded_includes),
-            )
+            defs = self.defs
+            saved = dict(defs.functions), dict(defs.inlines), dict(defs.constants)
+            loaded = set(self.loaded_includes)
             try:
                 for declaration, origin in included_declarations(
                     tree, self.include_paths, self.loaded_includes
                 ):
                     try:
-                        self.defs.add(declaration, set(self.names))
+                        defs.add(declaration, set(self.names))
                     except CompileError as exc:
                         raise CompileError(f'in include "{origin}": {exc}') from None
             except CompileError:
-                self.defs.functions, self.defs.inlines, self.defs.constants = (
-                    snapshot[0],
-                    snapshot[1],
-                    snapshot[2],
-                )
-                self.loaded_includes = snapshot[3]
+                defs.functions, defs.inlines, defs.constants = saved
+                self.loaded_includes = loaded
                 raise
             return
         self.defs.add(tree, set(self.names))
@@ -465,22 +396,17 @@ class BitLispShell(cmd.Cmd):
         # deliberately treats as part of a bare token.
         parts = _NAME_SPLIT.split(arg.strip(" \t\r\n"), maxsplit=1)
         if len(parts) != 2:
-            print("error: def takes a name and one expression")
-            return
+            raise ValueError("def takes a name and one expression")
         name, body = parts
         if not definable(name):
-            print(f"error: {name!r} is not definable")
-            return
+            raise ValueError(f"{name!r} is not definable")
         if name in RESERVED_WORDS or name in CONDITION_CONSTANTS:
-            print(f"error: {name!r} is reserved by the language")
-            return
+            raise ValueError(f"{name!r} is reserved by the language")
         if name in self.defs:
-            print(f"error: {name!r} is already defined")
-            return
+            raise ValueError(f"{name!r} is already defined")
         nodes = assemble_many(body, self.names)
         if len(nodes) != 1:
-            print("error: def takes a name and one expression")
-            return
+            raise ValueError("def takes a name and one expression")
         self.names[name] = nodes[0]
 
     @_survives
@@ -497,13 +423,13 @@ class BitLispShell(cmd.Cmd):
             if name in space:
                 del space[name]
                 return
-        print(f"error: {name!r} is not defined")
+        raise ValueError(f"{name!r} is not defined")
 
     @_survives
     def do_defs(self, arg):
         """defs: list definitions and bindings."""
         for name in sorted(self.names):
-            print(f"{name} = {self._node_text(self.names[name])}")
+            print(f"{name} = {disassemble(self.names[name])}")
         for name in sorted(self.defs.constants):
             value = constant_text(self.defs.constants[name])
             print(f"(defconstant {name} {value})")
@@ -521,8 +447,8 @@ class BitLispShell(cmd.Cmd):
         program, table = compile_expression(
             parse_source(arg), self.defs, self.include_paths
         )
-        self._register_symbols(table)
-        print(self._node_text(program))
+        self.symbols.update(table["functions"])
+        print(disassemble(program))
 
     @_survives
     def do_sym(self, arg):
@@ -543,7 +469,7 @@ class BitLispShell(cmd.Cmd):
         nodes = self._forms(
             arg, "curry", "a program and optional values", 1, None, "a fixed value"
         )
-        print(self._node_text(curry(nodes[0], nodes[1:])))
+        print(disassemble(curry(nodes[0], nodes[1:])))
 
     @_survives
     def do_uncurry(self, arg):
@@ -551,11 +477,10 @@ class BitLispShell(cmd.Cmd):
         the inner program and its fixed values."""
         program, values = uncurry(self._one_program(arg, "uncurry"))
         if values is None:
-            print("error: not a curried program")
-            return
-        print(f"program: {self._node_text(program)}")
+            raise ValueError("not a curried program")
+        print(f"program: {disassemble(program)}")
         for value in values:
-            print(f"value: {self._node_text(value)}")
+            print(f"value: {disassemble(value)}")
 
     @_survives
     def do_treehash(self, arg):
@@ -569,8 +494,7 @@ class BitLispShell(cmd.Cmd):
     def do_debug(self, arg):
         """debug <program> [<solution>]: open a stepping session."""
         if self.session is not None:
-            print("error: a debug session is open, use abort or cont")
-            return
+            raise ValueError("a debug session is open, use abort or cont")
         program, solution = self._programs(arg, "debug")
         self.session = DebugMachine(program, solution, self.max_cost)
         self._show_machine(self.session)
@@ -634,7 +558,7 @@ class BitLispShell(cmd.Cmd):
                 print(f"invalid: {machine.error.code}: {machine.error}")
                 self._show_machine(machine)
             else:
-                print(f"result: {self._node_text(machine.result)}")
+                print(f"result: {disassemble(machine.result)}")
                 print(f"cost: {machine.cost} of {machine.max_cost}")
         elif show:
             self._show_machine(self.session)
@@ -708,69 +632,63 @@ class BitLispShell(cmd.Cmd):
         return True
 
 
-def _wire_history():
-    """Loads readline history, returning the path to save on exit,
-    or None when readline is unavailable."""
+def _description():
+    """What bitlisp --help prints above its flags: this module's
+    description, then every command's help text in the order the
+    shell defines the commands, drawn from the same docstrings the
+    help command reads. None where Python runs with docstrings
+    stripped."""
+    if __doc__ is None:
+        return None
+    commands = "\n".join(
+        textwrap.fill(
+            " ".join(method.__doc__.split()),
+            initial_indent="  ",
+            subsequent_indent="      ",
+        )
+        for name, method in vars(BitLispShell).items()
+        if name.startswith("do_") and method.__doc__
+    )
+    return (
+        f"{__doc__}\nCommands, each described at the prompt by help <command>:\n\n"
+        f"{commands}"
+    )
+
+
+@contextlib.contextmanager
+def _history():
+    """Line-editing history for an interactive session: read from the
+    history file now, written back when the block ends. Nothing
+    happens where readline is unavailable, and a history file that
+    does not read or write is not an error."""
     try:
         import readline
     except ImportError:
-        return None
+        yield
+        return
     path = os.environ.get(
         "BITLISP_HISTORY", os.path.join(os.path.expanduser("~"), ".bitlisp_history")
     )
-    try:
+    with contextlib.suppress(OSError):
         readline.read_history_file(path)
-    except OSError:
-        pass
     readline.set_history_length(_HISTORY_LENGTH)
-    return path
-
-
-def _save_history(path):
-    if path is None:
-        return
-    import readline
-
     try:
-        readline.write_history_file(path)
-    except OSError:
-        pass
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            readline.write_history_file(path)
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(
-        prog="bitlisp",
-        description=__doc__,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
+    parser = command_parser("bitlisp", _description())
     parser.add_argument(
         "context",
         nargs="?",
         help="JSON file holding the transaction object",
     )
-    parser.add_argument(
-        "--input",
-        type=int,
-        default=None,
-        metavar="N",
-        help="index of the transaction input being spent",
-    )
-    parser.add_argument(
-        "--max-cost",
-        type=int,
-        default=DEFAULT_MAX_COST,
-        metavar="N",
-        help="inclusive cost budget for evaluation and condition parsing",
-    )
-    parser.add_argument(
-        "-I",
-        "--include",
-        action="append",
-        default=[],
-        metavar="PATH",
-        help="add a directory to the include search path, repeatable, "
-        "searched in order",
-    )
+    input_flag(parser, default=None)
+    max_cost_flag(parser)
+    include_flag(parser)
     args = parser.parse_args(argv)
 
     shell = BitLispShell()
@@ -782,7 +700,7 @@ def main(argv=None):
         except BitLispError as exc:
             print(f"invalid: {exc.code}: {exc}", file=sys.stderr)
             return 2
-        except (ContextError, OSError, RecursionError, ValueError) as exc:
+        except UNUSABLE_INPUT as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 2
         index = args.input if args.input is not None else 0
@@ -800,13 +718,12 @@ def main(argv=None):
     if not interactive:
         # Piped input reads as a script: no prompt, no banner.
         shell.prompt = ""
-    history_path = _wire_history() if interactive else None
     intro = "BitLisp REPL. Type help for commands." if interactive else None
-    try:
+    with _history() if interactive else contextlib.nullcontext():
         while True:
             try:
                 shell.cmdloop(intro=intro)
-                break
+                return 0
             except KeyboardInterrupt:
                 # Cancel the line, keep the session.
                 print("^C")
@@ -816,9 +733,6 @@ def main(argv=None):
                 # otherwise kill the run with a traceback.
                 print(f"error: input is not valid UTF-8: {exc}", file=sys.stderr)
                 return 2
-    finally:
-        _save_history(history_path)
-    return 0
 
 
 if __name__ == "__main__":
