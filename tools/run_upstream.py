@@ -54,9 +54,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-import outcomes  # noqa: E402
+import diff_core  # noqa: E402
 from bitlisp import NIL, int_to_atom, serialize  # noqa: E402
-from outcomes import MAX_COST  # noqa: E402
+from diff_core import MAX_COST  # noqa: E402
 
 # The CLVM assembler's keyword table over the corpus's operator set.
 # point_add, pubkey_for_exp, and softfork parse to their CLVM opcodes,
@@ -341,11 +341,11 @@ def _with_bytes(outcome):
 
 
 def run_bitlisp(program_bytes, env_bytes, max_cost):
-    return _with_bytes(outcomes.run_bitlisp(program_bytes, env_bytes, max_cost))
+    return _with_bytes(diff_core.run_bitlisp(program_bytes, env_bytes, max_cost))
 
 
 def run_consensus(program_bytes, env_bytes, max_cost):
-    return _with_bytes(outcomes.run_rs(program_bytes, env_bytes, max_cost))
+    return _with_bytes(diff_core.run_rs(program_bytes, env_bytes, max_cost))
 
 
 def expected_result_bytes(case):

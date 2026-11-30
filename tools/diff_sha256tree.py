@@ -47,25 +47,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
 import chia_rs  # noqa: E402
-import outcomes  # noqa: E402
-from bitlisp import serialize  # noqa: E402
-from outcomes import MAX_COST, run_bitlisp, run_py  # noqa: E402
+import diff_core  # noqa: E402
+from bitlisp import NIL, serialize  # noqa: E402
+from diff_core import MAX_COST, lst, q, run_bitlisp, run_py  # noqa: E402
 
 OP = b"\x3f"
-NIL = b""
-Q = b"\x01"
-
-
-def q(node):
-    return (Q, node)
-
-
-def lst(*items):
-    node = NIL
-    for item in reversed(items):
-        node = (item, node)
-    return node
-
 
 # The in-language tree hash, leg 3. Env shape is (self tree): path 2
 # is self, path 5 the tree, paths 9 and 13 the tree's children. An
@@ -96,7 +82,7 @@ def in_language_program(tree):
 def run_rs(program, env, max_cost, flags):
     """chia_rs under the given flags, the two errors the generated
     programs can reach mapped to their bitlisp codes."""
-    outcome = outcomes.run_rs(program, env, max_cost, flags)
+    outcome = diff_core.run_rs(program, env, max_cost, flags)
     if outcome[0] == "err" and "cost exceeded" in outcome[1]:
         return ("err", "cost_exceeded")
     if outcome[0] == "err" and "takes exactly" in outcome[1]:

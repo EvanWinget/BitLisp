@@ -63,39 +63,17 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-import outcomes  # noqa: E402
+import diff_core  # noqa: E402
 from bitlisp import int_to_atom, serialize  # noqa: E402
-from outcomes import MAX_COST, run_bitlisp  # noqa: E402
+from diff_core import (  # noqa: E402
+    MAX_COST,
+    RS_ERRORS,
+    classify,
+    lst,
+    q,
+    run_bitlisp,
+)
 
-# Error message fragments mapped to bitlisp error codes.
-RS_ERRORS = {
-    "path into atom": "path_into_atom",
-    "Division by zero": "div_by_zero",
-    "takes exactly": "wrong_arg_count",
-    "Requires Int Argument": "arg_not_atom",
-    "= used on list": "arg_not_atom",
-    "first of non-cons": "arg_not_pair",
-    "rest of non-cons": "arg_not_pair",
-    "Invalid Nil Terminator": "bad_arg_list",
-    "clvm raise": "user_raise",
-    "cost exceeded": "cost_exceeded",
-    "Reserved operator": "reserved_operator",
-    "bad encoding": "bad_encoding",
-    ">s used on list": "arg_not_atom",
-    "strlen requires an atom": "arg_not_atom",
-    "substr requires an atom": "arg_not_atom",
-    "concat on list": "arg_not_atom",
-    "requires int32 args": "bad_index",
-    "Invalid Indices": "index_out_of_range",
-    "Shift too large": "shift_too_large",
-    "lsh used on list": "arg_not_atom",
-    "sha256 used on list": "arg_not_atom",
-    "takes no more than": "wrong_arg_count",
-    # Bare InvalidOperatorArg (no more specific fragment above) is the
-    # consensus operand size limit. Keep it last: fragment matching is
-    # first-hit in insertion order.
-    "InvalidOperatorArg": "arg_too_long",
-}
 # The Python oracle also reports an improper argument list as
 # first/rest of non-cons, indistinguishable from f or r on an atom.
 # The generator emits improper tails, so every comparison against a
@@ -127,23 +105,12 @@ PY_ERRORS = {
 }
 
 
-def classify(outcome, table):
-    """An oracle outcome with its error message replaced by the
-    bitlisp error code of the first table fragment it contains."""
-    if outcome[0] == "ok":
-        return outcome
-    for fragment, code in table.items():
-        if fragment in outcome[1]:
-            return ("err", code)
-    return ("err", f"UNMAPPED({outcome[1]})")
-
-
 def run_rs(program, env, max_cost):
-    return classify(outcomes.run_rs(program, env, max_cost), RS_ERRORS)
+    return classify(diff_core.run_rs(program, env, max_cost), RS_ERRORS)
 
 
 def run_py(program, env, max_cost):
-    return classify(outcomes.run_py(program, env, max_cost), PY_ERRORS)
+    return classify(diff_core.run_py(program, env, max_cost), PY_ERRORS)
 
 
 def py_outcome_matches(expected, py_outcome):
@@ -291,8 +258,8 @@ class Generator:
         data = self.atom_int()
         args = b""
         for _ in range(r.randint(1, 2)):
-            args = ((b"\x01", self.index_atom(len(data))), args)
-        return (self.SUBSTR, ((b"\x01", data), args))
+            args = (q(self.index_atom(len(data))), args)
+        return (self.SUBSTR, (q(data), args))
 
     def count_atom(self):
         # A shift count near the legal range so shifts frequently
@@ -318,26 +285,18 @@ class Generator:
         # range, mirroring substr_program's index treatment. The
         # value side reuses the general atom distribution, so large
         # atoms meet near-cap counts.
-        return (
-            opcode,
-            ((b"\x01", self.atom_int()), ((b"\x01", self.count_atom()), b"")),
-        )
+        return lst(opcode, q(self.atom_int()), q(self.count_atom()))
 
     def program(self, depth):
         r = self.rng
         roll = r.random()
         if depth <= 0 or roll < 0.25:
-            return (b"\x01", self.value_tree(1))  # quoted value
+            return q(self.value_tree(1))
         if roll < 0.35:
             return self.path_atom()  # environment path
         if roll < 0.42:
-            return (
-                b"\x02",
-                (
-                    (b"\x01", self.program(depth - 1)),
-                    ((b"\x01", self.value_tree(2)), b""),
-                ),
-            )  # (a (q . prog) (q . env))
+            # (a (q . prog) (q . env))
+            return lst(b"\x02", q(self.program(depth - 1)), q(self.value_tree(2)))
         if roll < 0.44:
             # (x ...) with 0 to 2 arguments, which evaluate before the
             # raise: a failing argument's error must win over
