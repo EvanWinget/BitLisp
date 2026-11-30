@@ -15,9 +15,10 @@ Envelope format (v0), one JSON object per file:
     }
 
 Case shapes are suite-specific, each runner below documents its own.
-Failure policy is loud by design: a vector file for a suite with no
-runner yet is an error, never a skip. Silent skips are how corpora
-rot.
+Envelope and cases are closed shapes: an unknown key is rejected,
+because it is more likely a typo'd field than an extension, and a
+typo'd max_cost would otherwise rerun its case at the default budget
+and pass while pinning nothing.
 
 Exit status: 0 when every case in every suite passes, 1 otherwise.
 """
@@ -31,6 +32,20 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 VECTOR_ROOT = REPO_ROOT / "vectors"
 sys.path.insert(0, str(REPO_ROOT / "python"))
+
+from bitlisp import (  # noqa: E402
+    BaseConsensusError,
+    BitLispError,
+    TxInput,
+    deserialize,
+    evaluate_spend,
+    parse_conditions,
+    run_serialized,
+    serialize,
+    validate_transaction,
+)
+from bitlisp.conditions import Reserved, Specifier  # noqa: E402
+from bitlisp.errors import CODES  # noqa: E402
 
 SCHEMA = "bitlisp-vector-v0"
 SUITES = ("vm", "conditions", "spend", "validation")
@@ -49,21 +64,18 @@ class MalformedCase(VectorError):
     reaches a verdict is never hidden behind one that escaped."""
 
 
-def validate_envelope(obj, path="<memory>"):
-    """Checks the envelope shape. Returns the validated object.
+def check_keys(obj, required, optional=frozenset(), where=""):
+    if missing := required - set(obj):
+        raise VectorError(f"{where}missing keys {sorted(missing)}")
+    if extra := set(obj) - required - optional:
+        raise VectorError(f"{where}unknown keys {sorted(extra)}")
 
-    Raises VectorError on any deviation. Unknown top-level keys are
-    rejected: an unrecognized key is more likely a typo'd field than an
-    extension, and consensus tooling rejects rather than guesses.
-    """
+
+def validate_envelope(obj, path="<memory>"):
+    """Checks the envelope shape. Returns the validated object."""
     if not isinstance(obj, dict):
         raise VectorError(f"{path}: envelope must be a JSON object")
-    required = {"schema", "suite", "spec", "cases"}
-    keys = set(obj)
-    if missing := required - keys:
-        raise VectorError(f"{path}: missing keys {sorted(missing)}")
-    if extra := keys - required:
-        raise VectorError(f"{path}: unknown keys {sorted(extra)}")
+    check_keys(obj, {"schema", "suite", "spec", "cases"}, where=f"{path}: ")
     if obj["schema"] != SCHEMA:
         raise VectorError(f"{path}: schema must be {SCHEMA!r}, got {obj['schema']!r}")
     if obj["suite"] not in SUITES:
@@ -85,39 +97,37 @@ def discover(root=VECTOR_ROOT):
         yield path
 
 
-def run_vm_case(case):
-    """One vm case: run serialized (program, env) under a budget.
-
-    Case shape, closed like the envelope (unknown keys rejected, a
-    typo'd max_cost would otherwise silently rerun the case at the
-    default budget and pass while pinning nothing):
-        {
-            "name": "<unique within the file>",
-            "program": "<hex>",
-            "env": "<hex>",
-            "max_cost": <int, optional, default 11_000_000_000>,
-            "expect": {"result": "<hex>", "cost": <int>}
-                      or {"error": "<bitlisp error code>"}
-        }
-    """
-    from bitlisp import BitLispError, run_serialized
-    from bitlisp.errors import CODES
-
-    required = {"name", "program", "env", "expect"}
-    keys = set(case)
-    if missing := required - keys:
-        raise VectorError(f"missing keys {sorted(missing)}")
-    if extra := keys - required - {"max_cost"}:
-        raise VectorError(f"unknown keys {sorted(extra)}")
+def expect_of(case, shapes, wording):
+    """The case's expect object, which must carry exactly one of the
+    key sets in shapes."""
     expect = case["expect"]
-    if not isinstance(expect, dict) or set(expect) not in (
-        {"result", "cost"},
-        {"error"},
-    ):
-        raise VectorError(
-            "expect must be exactly {result, cost} or {error}, "
-            f"got {sorted(expect) if isinstance(expect, dict) else expect!r}"
-        )
+    if not isinstance(expect, dict) or set(expect) not in shapes:
+        raise VectorError(f"expect must be exactly {wording}")
+    return expect
+
+
+def check_error_code(expect):
+    if "error" in expect and expect["error"] not in CODES:
+        raise VectorError(f"unknown expected error code {expect['error']!r}")
+
+
+def check_outcome(expect, outcome):
+    if outcome != expect:
+        raise VectorError(f"expected {expect}, got {outcome}")
+
+
+def run_vm_case(case):
+    """One vm case: serialized program and env, both hex, run under
+    max_cost, 11,000,000,000 when the case names none. expect is
+    {result, cost} with the result as hex, or {error}."""
+    check_keys(case, {"name", "program", "env", "expect"}, {"max_cost"})
+    got = case["expect"]
+    got = sorted(got) if isinstance(got, dict) else repr(got)
+    expect = expect_of(
+        case,
+        ({"result", "cost"}, {"error"}),
+        f"{{result, cost}} or {{error}}, got {got}",
+    )
     program = bytes.fromhex(case["program"])
     env = bytes.fromhex(case["env"])
     max_cost = case.get("max_cost", 11_000_000_000)
@@ -126,18 +136,14 @@ def run_vm_case(case):
         outcome = {"result": result.hex(), "cost": cost}
     except BitLispError as exc:
         outcome = {"error": exc.code}
-    if "error" in expect and expect["error"] not in CODES:
-        raise VectorError(f"unknown expected error code {expect['error']!r}")
-    if outcome != expect:
-        raise VectorError(f"expected {expect}, got {outcome}")
+    check_error_code(expect)
+    check_outcome(expect, outcome)
 
 
 def _json_value(value):
     """The pinned JSON form of one parsed operand: integers as
     integers, bytes as hex, a participant specifier as its
     commitment value and its fields in operand order."""
-    from bitlisp.conditions import Specifier
-
     if isinstance(value, bool) or not isinstance(value, int | bytes | Specifier):
         raise VectorError(f"no JSON form for operand {value!r}")
     if isinstance(value, int):
@@ -152,11 +158,10 @@ def _json_value(value):
 
 def _condition_json(cond):
     """The pinned JSON form of one parsed condition: its opcode, then
-    every operand under its model field name. A reserved condition's
-    raw argument nodes pin as serialized hex."""
-    from bitlisp import serialize
-    from bitlisp.conditions import Reserved
-
+    every operand under its model field name, derived fields such as
+    CREATE_OUTPUT_TAPROOT's script_pubkey included. A reserved
+    condition pins its cost and its raw argument nodes as serialized
+    hex."""
     if isinstance(cond, Reserved):
         return {
             "opcode": cond.opcode,
@@ -174,73 +179,23 @@ def _condition_json(cond):
 
 
 def run_conditions_case(case):
-    """One conditions case: parse a serialized condition-list node.
+    """One conditions case: the strict canonical serialization of a
+    condition-list node, as hex, parsed under max_cost. expect is
+    {parsed} with one condition JSON object per condition, {parsed,
+    cost}, or {error}.
 
-    Case shape, closed like the envelope:
-        {
-            "name": "<unique within the file>",
-            "conditions": "<hex, strict canonical serialization>",
-            "max_cost": <int, optional, default unlimited>,
-            "expect": {"parsed": [<condition JSON>]}
-                      or {"parsed": [...], "cost": <int>}
-                      or {"error": "<bitlisp error code>"}
-        }
-
-    max_cost is the inclusive per-input budget of the parse, with
-    the accrued total starting at zero: these cases pin the
-    condition layer's own charges in isolation. Cases that pin
-    costs state the expected total in expect.cost.
-
-    Condition JSON is {"opcode", "script_pubkey", "amount"} for
-    CREATE_OUTPUT, {"opcode", "internal_key", "merkle_root", "amount",
-    "script_pubkey"} for CREATE_OUTPUT_TAPROOT with script_pubkey the
-    derived taproot script, {"opcode"} plus the operand under its
-    entry's name ("height", "time", "blocks", "units") for the time
-    asserts, and {"opcode", "cost", "args": [<hex node>]} for
-    reserved conditions.
-
-    The self asserts pin {"opcode"} plus their operand under its
-    entry's name ("outpoint", "txid", "script_pubkey", "amount"),
-    amounts as integers, bytes as hex. ASSERT_MY_TAPTREE pins
-    {"opcode", "internal_key", "merkle_root"}, its two operands and
-    nothing derived. ASSERT_MY_ANNEX pins {"opcode", "annex_hash"}.
-
-    The message family pins specifiers as {"commitment", "fields"}
-    with fields in operand order, amounts as integers, all other
-    fields hex. ANNOUNCE is {"opcode", "namespace", "payload"},
-    ASSERT_ANNOUNCEMENT adds "announcer" (a specifier),
-    ASSURE is {"opcode", "assurer_commitment", "requirer",
-    "message"}, and REQUIRE is {"opcode", "assurer",
-    "requirer_commitment", "message"}.
-
-    RESERVE_FEE pins {"opcode", "reserve"} with the reserve as an
-    integer.
-
-    The signature asserts pin {"opcode", "pubkey", "message",
-    "signature"}, all three operands hex, the same shape for every
-    family opcode since the variant lives in the opcode.
-
-    The seals pin {"opcode"} plus their operand under its entry's
-    name ("txid", "outputs_hash"), as hex.
+    max_cost is the inclusive per-input budget of the parse, unlimited
+    when absent, with the accrued total starting at zero: these cases
+    pin the condition layer's own charges in isolation. Cases that
+    pin costs state the expected total in expect.cost.
     """
-    from bitlisp import BitLispError, deserialize, parse_conditions
-    from bitlisp.errors import CODES
-
-    required = {"name", "conditions", "expect"}
-    keys = set(case)
-    if missing := required - keys:
-        raise VectorError(f"missing keys {sorted(missing)}")
-    if extra := keys - required - {"max_cost"}:
-        raise VectorError(f"unknown keys {sorted(extra)}")
-    expect = case["expect"]
-    if not isinstance(expect, dict) or set(expect) not in (
-        {"parsed"},
-        {"parsed", "cost"},
-        {"error"},
-    ):
-        raise VectorError("expect must be exactly {parsed}, {parsed, cost}, or {error}")
-    if "error" in expect and expect["error"] not in CODES:
-        raise VectorError(f"unknown expected error code {expect['error']!r}")
+    check_keys(case, {"name", "conditions", "expect"}, {"max_cost"})
+    expect = expect_of(
+        case,
+        ({"parsed"}, {"parsed", "cost"}, {"error"}),
+        "{parsed}, {parsed, cost}, or {error}",
+    )
+    check_error_code(expect)
     try:
         node = deserialize(bytes.fromhex(case["conditions"]))
     except BitLispError as exc:
@@ -252,63 +207,36 @@ def run_conditions_case(case):
             outcome["cost"] = cost
     except BitLispError as exc:
         outcome = {"error": exc.code}
-    if outcome != expect:
-        raise VectorError(f"expected {expect}, got {outcome}")
+    check_outcome(expect, outcome)
 
 
 def run_spend_case(case):
     """One spend case: one input's witness through the per-input
     stages, from witness shape to the parsed condition list.
 
-    Case shape, closed like the envelope:
-        {
-            "name": "<unique within the file>",
-            "script_pubkey": "<hex, the spent taproot scriptPubKey>",
-            "witness": ["<hex>", ...],
-            "max_cost": <int>,
-            "expect": {"conditions": [<condition JSON>],
-                       "tapleaf": "<32-byte hex>",
-                       "merkle_root": "<32-byte hex>",
-                       "internal_key": "<32-byte hex>",
-                       "annex_hash": "<32-byte hex, only with an annex>",
-                       "cost": <int>}
-                      or {"error": "<bitlisp error code>"}
-        }
-
-    witness is the input's elements as the transaction serializes
-    them, the control block last, an annex after it when present.
-    max_cost is required: the budget function is not fixed yet, so
-    every case states the budget it runs under. The condition JSON
-    is the conditions suite's. tapleaf, merkle_root, and
-    internal_key are the execution identity read from the control
-    block, annex_hash the sha_annex digest of the annex.
+    script_pubkey is the spent taproot scriptPubKey. witness is the
+    input's elements as the transaction serializes them, the control
+    block last, an annex after it when present. max_cost is required:
+    the budget function is not fixed yet, so every case states the
+    budget it runs under. A successful expect carries the conditions
+    in the conditions suite's JSON form, the cost, and the execution
+    identity read from the control block (tapleaf, merkle_root,
+    internal_key), plus annex_hash, the sha_annex digest, exactly
+    when the witness carries an annex.
 
     Every case is a spend base consensus accepts: a witness base
     consensus would reject, or one that is not a BitLisp spend, has
     no outcome under this layer and is a malformed vector.
     """
-    from bitlisp import BaseConsensusError, BitLispError, TxInput, evaluate_spend
-    from bitlisp.errors import CODES
-
-    required = {"name", "script_pubkey", "witness", "max_cost", "expect"}
-    keys = set(case)
-    if missing := required - keys:
-        raise VectorError(f"missing keys {sorted(missing)}")
-    if extra := keys - required:
-        raise VectorError(f"unknown keys {sorted(extra)}")
-    expect = case["expect"]
+    check_keys(case, {"name", "script_pubkey", "witness", "max_cost", "expect"})
     success_keys = {"conditions", "tapleaf", "merkle_root", "internal_key", "cost"}
-    if not isinstance(expect, dict) or set(expect) not in (
-        success_keys,
-        success_keys | {"annex_hash"},
-        {"error"},
-    ):
-        raise VectorError(
-            "expect must be exactly {conditions, tapleaf, merkle_root, "
-            "internal_key, cost}, those plus annex_hash, or {error}"
-        )
-    if "error" in expect and expect["error"] not in CODES:
-        raise VectorError(f"unknown expected error code {expect['error']!r}")
+    expect = expect_of(
+        case,
+        (success_keys, success_keys | {"annex_hash"}, {"error"}),
+        "{conditions, tapleaf, merkle_root, internal_key, cost}, "
+        "those plus annex_hash, or {error}",
+    )
+    check_error_code(expect)
     if not isinstance(case["witness"], list):
         raise VectorError("witness must be a list of hex elements")
     # The outpoint, amount, and sequence are filler: nothing before
@@ -336,60 +264,30 @@ def run_spend_case(case):
         raise VectorError(f"outside BitLisp, base consensus decides: {exc}") from None
     except BitLispError as exc:
         outcome = {"error": exc.code}
-    if outcome != expect:
-        raise VectorError(f"expected {expect}, got {outcome}")
+    check_outcome(expect, outcome)
 
 
 def run_validation_case(case):
-    """One validation case: validate a transaction's condition lists.
+    """One validation case: a transaction whose BitLisp inputs carry
+    the condition lists their programs produced, validated whole.
+    expect is {"valid": true} or {error}.
 
-    Case shape, closed like the envelope:
-        {
-            "name": "<unique within the file>",
-            "tx": {
-                "version": <int>, "locktime": <int>,
-                "inputs": [{"txid": "<hex>", "index": <int>,
-                            "script_pubkey": "<hex>", "amount": <int>,
-                            "sequence": <int, optional, default 0xffffffff>,
-                            "script_sig": "<hex, optional, default empty>",
-                            "conditions": "<hex node, optional>",
-                            "tapleaf": "<32-byte hex, required with conditions>",
-                            "merkle_root": "<32-byte hex, required with conditions>",
-                            "internal_key": "<32-byte hex, required with conditions>",
-                            "annex_hash": "<32-byte hex, optional>"}],
-                "outputs": [{"script_pubkey": "<hex>", "amount": <int>}]
-            },
-            "expect": {"valid": true} or {"error": "<bitlisp error code>"}
-        }
-
-    An input without a conditions key is a non-BitLisp input. An
-    input with one is a BitLisp input whose program evaluation
-    produced that condition list. annex_hash is the sha_annex digest
-    of the annex the input's witness carries, absent without one.
+    The tx object is the single-spend runner's transaction context,
+    built by its load_context, one statement of the shape for both
+    consumers. A ContextError from it marks a malformed tx object,
+    while a BitLispError from a carried condition list is a case
+    outcome.
     """
-    from bitlisp import BitLispError, validate_transaction
-    from bitlisp.errors import CODES
-
-    # The tx model builder lives with the single-spend runner, one
-    # statement of the corpus tx shape for both consumers. Its
-    # ContextError marks a malformed tx object, mapped to
-    # VectorError here, while a BitLispError from a carried
-    # condition list is a case outcome and propagates.
+    # Imported here and not at the top: the authoring tools sit above
+    # the reference, and a defect that stops them importing must not
+    # stop the other three suites from judging the reference.
     from bitlisp_tools.runner import ContextError, load_context
 
-    required = {"name", "tx", "expect"}
-    keys = set(case)
-    if missing := required - keys:
-        raise VectorError(f"missing keys {sorted(missing)}")
-    if extra := keys - required:
-        raise VectorError(f"unknown keys {sorted(extra)}")
-    expect = case["expect"]
-    if not isinstance(expect, dict) or set(expect) not in ({"valid"}, {"error"}):
-        raise VectorError("expect must be exactly {valid} or {error}")
+    check_keys(case, {"name", "tx", "expect"})
+    expect = expect_of(case, ({"valid"}, {"error"}), "{valid} or {error}")
     if "valid" in expect and expect["valid"] is not True:
         raise VectorError("expect.valid must be true, invalidity pins an error code")
-    if "error" in expect and expect["error"] not in CODES:
-        raise VectorError(f"unknown expected error code {expect['error']!r}")
+    check_error_code(expect)
     try:
         tx = load_context(case["tx"])
         validate_transaction(tx)
@@ -398,8 +296,7 @@ def run_validation_case(case):
         raise VectorError(str(exc)) from None
     except BitLispError as exc:
         outcome = {"error": exc.code}
-    if outcome != expect:
-        raise VectorError(f"expected {expect}, got {outcome}")
+    check_outcome(expect, outcome)
 
 
 def _make_suite_runner(case_runner):
@@ -443,16 +340,7 @@ def run_file(path):
         except json.JSONDecodeError as exc:
             raise VectorError(f"{path}: invalid JSON: {exc}") from exc
     envelope = validate_envelope(obj, path=str(path))
-    suite = envelope["suite"]
-    runner = RUNNERS.get(suite)
-    if runner is None:
-        if envelope["cases"]:
-            raise VectorError(
-                f"{path}: suite {suite!r} has {len(envelope['cases'])} case(s) "
-                "but no runner is implemented yet"
-            )
-        return 0
-    runner(envelope, path)
+    RUNNERS[envelope["suite"]](envelope, path)
     return len(envelope["cases"])
 
 

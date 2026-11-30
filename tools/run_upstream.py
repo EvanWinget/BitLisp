@@ -1,46 +1,32 @@
 #!/usr/bin/env python3
 """Runner for the vendored Chia CLVM command tests.
 
-Each case under vectors/upstream/clvm/ is one brun invocation with its
-expected stdout, produced upstream by clvm_tools over the Python clvm
-package. This runner never compares stdout text. It re-derives every
-expectation semantically: the program, environment, and expected result
-texts are parsed with the reader below, serialized canonically, and the
-expectation becomes (cost, result bytes) or a bitlisp error class
-mapped from the FAIL message. bitlisp must then reproduce the
-expectation exactly, and on every success expectation the consensus
-oracle (chia_rs, flags 0) must reproduce it too, the single py_limits
-case below excepted, so a file whose expectation drifted from
-consensus cannot pass silently. That includes the divergence-bucket
-success cases: where bitlisp rejects by design, the consensus oracle
-still has to produce the file's exact (cost, result).
+Each case under vectors/upstream/clvm/ is one brun command line and
+the stdout the Python clvm package gave it. This runner never
+compares stdout text. It reads the program, the environment, and the
+expected result as s-expressions, runs the program through bitlisp
+and the consensus oracle (chia_rs, flags 0), and judges the case into
+a bucket:
 
-Cases bitlisp intentionally rejects fall into divergence buckets, each
-asserting the exact BitLisp outcome rather than skipping:
+- match: bitlisp reproduces the file. A success equals the consensus
+  oracle's, cost included, and the oracle reproduces the file, so an
+  expectation that drifted from consensus cannot pass. A FAIL is the
+  same error class.
+- D1, D3, D4: bitlisp rejects by design. D1 is unknown_operator on a
+  program naming point_add or pubkey_for_exp, D3 unknown_operator on
+  any other program, D4 operator_not_atom for a pair in operator
+  position. Where the file expects success, the consensus oracle
+  must still reproduce it exactly.
+- D6: negative division, which the Python package rejects as
+  deprecated. bitlisp must succeed with the consensus oracle's exact
+  outcome.
+- py_limits: the Python package enforces no operand size limits. A
+  success expectation that bursts one must be arg_too_long in bitlisp
+  and the operand size error in the consensus oracle.
+- reader: the expected FAIL is the upstream assembler's own. The
+  reader here must reject the program too.
 
-- D1: programs dispatching point_add or pubkey_for_exp must raise
-  unknown_operator.
-- D3: programs dispatching any other operator outside the BitLisp
-  table (unknown opcodes the oracles accept, their malformed-opcode
-  and argument errors, and softfork) must raise unknown_operator.
-- D4: programs with a pair in operator position must raise
-  operator_not_atom.
-- D6: negative division, which the Python clvm package rejects as
-  deprecated, must succeed in bitlisp with exactly the consensus
-  oracle's (cost, result).
-
-One bucket covers expectations that predate consensus rather than
-diverging from BitLisp: the Python clvm package enforces no operand
-size limits, so a success expectation whose program bursts a limit
-(the multiplication accumulator cap) lands in py_limits, and bitlisp
-and the consensus oracle must both reject it.
-
-Cases whose expected FAIL is a text-reader error ("missing )",
-"illegal dot expression") pin the upstream assembler, not the VM. They
-land in a reader bucket: this runner's reader must reject them too,
-and a program our reader rejects that upstream executed fails the run.
-
-Any case that fits no bucket is a finding and fails the run.
+A case that fits no bucket is a finding and fails the run.
 
 Usage:
     python3 tools/run_upstream.py [--root vectors/upstream/clvm] [-v]
@@ -49,66 +35,31 @@ Usage:
 import argparse
 import shlex
 import sys
+from collections import Counter
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "python"))
 
-import chia_rs  # noqa: E402
-from bitlisp import (  # noqa: E402
-    NIL,
-    BitLispError,
-    int_to_atom,
-    run_serialized,
-    serialize,
+from bitlisp import serialize  # noqa: E402
+from bitlisp_tools import ParseError as ReaderError  # noqa: E402
+from bitlisp_tools import assemble, definable  # noqa: E402
+from bitlisp_tools.reader import tokenize  # noqa: E402
+from diff_core import (  # noqa: E402
+    MAX_COST,
+    RS_ERRORS,
+    classify,
+    run_bitlisp,
+    run_rs,
 )
 
-MAX_COST = 11_000_000_000
+# The CLVM operators BitLisp has no name for. They read as their CLVM
+# opcodes, atoms BitLisp's evaluator rejects, so the divergence cases
+# reach the evaluator instead of failing in the reader.
+CLVM_ONLY = {"point_add": b"\x1d", "pubkey_for_exp": b"\x1e", "softfork": b"\x24"}
 
-# The CLVM assembler's keyword table over the corpus's operator set.
-# point_add, pubkey_for_exp, and softfork parse to their CLVM opcodes,
-# atoms BitLisp's evaluator rejects, so the divergence cases reach the
-# evaluator instead of failing in this reader.
-KEYWORD_OPCODES = {
-    "q": 0x01,
-    "a": 0x02,
-    "i": 0x03,
-    "c": 0x04,
-    "f": 0x05,
-    "r": 0x06,
-    "l": 0x07,
-    "x": 0x08,
-    "=": 0x09,
-    ">s": 0x0A,
-    "sha256": 0x0B,
-    "substr": 0x0C,
-    "strlen": 0x0D,
-    "concat": 0x0E,
-    "+": 0x10,
-    "-": 0x11,
-    "*": 0x12,
-    "/": 0x13,
-    "divmod": 0x14,
-    ">": 0x15,
-    "ash": 0x16,
-    "lsh": 0x17,
-    "logand": 0x18,
-    "logior": 0x19,
-    "logxor": 0x1A,
-    "lognot": 0x1B,
-    "point_add": 0x1D,
-    "pubkey_for_exp": 0x1E,
-    "not": 0x20,
-    "any": 0x21,
-    "all": 0x22,
-    "softfork": 0x24,
-}
-KEYWORD_ATOMS = {name: bytes([op]) for name, op in KEYWORD_OPCODES.items()}
-
-# FAIL-message fragments, first match wins. Each maps to a bitlisp
-# error class the case must reproduce, or to a bucket: "reader" for
-# upstream text-reader errors, and a divergence row for behavior
-# BitLisp rejects by design.
+# FAIL-message fragments, first match wins. Each maps to the bitlisp
+# error class the case must reproduce, or to a bucket.
 FAIL_RULES = (
     ("missing )", "reader"),
     ("illegal dot expression", "reader"),
@@ -139,361 +90,171 @@ FAIL_RULES = (
     ("cost exceeded", "cost_exceeded"),
 )
 
-DIVERGENCE_BUCKETS = ("D1", "D3", "D4", "D6")
+# brun flags that change nothing a case means: -n is how the result
+# is printed, and --strict which FAIL spelling an unknown operator
+# gets, an operator bitlisp rejects either way. A --backend flag,
+# ignored the same way, names the upstream implementation that ran.
+NO_OP_FLAGS = ("-n", "--no-keywords", "--strict")
 
-# Specific chia_rs argument-error fragments. The operand size limit is
-# the bare InvalidOperatorArg carrying none of these, matched with the
-# same last-resort discipline the diff harness applies.
-RS_SPECIFIC_ARG_ERRORS = (
-    "Requires Int Argument",
-    "requires an atom",
-    "used on list",
-    "concat on list",
-    "requires int32",
-    "Invalid Indices",
-)
-
-
-class ReaderError(Exception):
-    pass
+BUCKETS = ("match", "D1", "D3", "D4", "D6", "py_limits", "reader", "findings")
 
 
 class CaseError(Exception):
-    """A corpus file this runner cannot interpret. Always a finding."""
-
-
-def tokenize(text):
-    tokens = []
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if ch.isspace():
-            i += 1
-        elif ch in "()":
-            tokens.append(ch)
-            i += 1
-        elif ch in "\"'":
-            end = text.find(ch, i + 1)
-            if end < 0:
-                raise ReaderError(f"unterminated string: {text[i:]!r}")
-            tokens.append(("string", text[i + 1 : end]))
-            i = end + 1
-        else:
-            start = i
-            while i < n and not text[i].isspace() and text[i] not in "()":
-                i += 1
-            tokens.append(("token", text[start:i]))
-    return tokens
-
-
-def atom_from_token(text):
-    if text.lower().startswith("0x"):
-        digits = text[2:]
-        if len(digits) % 2:
-            digits = "0" + digits
-        try:
-            return bytes.fromhex(digits)
-        except ValueError:
-            raise ReaderError(f"bad hex atom: {text}") from None
-    stripped = text.removeprefix("-")
-    if stripped.isdigit():
-        return int_to_atom(int(text))
-    if text in KEYWORD_ATOMS:
-        return KEYWORD_ATOMS[text]
-    # The upstream assembler turns any other symbol into the bytes of
-    # its name, which is how the corpus spells atoms like foo-bar.
-    return text.encode()
-
-
-def parse_expr(tokens, pos):
-    if pos >= len(tokens):
-        raise ReaderError("unexpected end of input")
-    tok = tokens[pos]
-    if tok == ")":
-        raise ReaderError("unexpected )")
-    if tok != "(":
-        kind, text = tok
-        if kind == "string":
-            return text.encode(), pos + 1
-        if text == ".":
-            raise ReaderError("dot outside a pair tail")
-        return atom_from_token(text), pos + 1
-    pos += 1
-    items = []
-    while True:
-        if pos >= len(tokens):
-            raise ReaderError("missing )")
-        tok = tokens[pos]
-        if tok == ")":
-            tail = NIL
-            pos += 1
-            break
-        if tok == ("token", "."):
-            if not items:
-                raise ReaderError("dot with no head")
-            tail, pos = parse_expr(tokens, pos + 1)
-            if pos >= len(tokens) or tokens[pos] != ")":
-                raise ReaderError("illegal dot expression")
-            pos += 1
-            break
-        item, pos = parse_expr(tokens, pos)
-        items.append(item)
-    node = tail
-    for item in reversed(items):
-        node = (item, node)
-    return node, pos
+    """A file this runner cannot interpret, or a case that fits no
+    bucket. Always a finding."""
 
 
 def read_text(text):
-    tokens = tokenize(text)
-    node, pos = parse_expr(tokens, 0)
-    if pos != len(tokens):
-        raise ReaderError(f"trailing tokens: {text!r}")
-    return node
+    """The node for one s-expression in the upstream assembler's
+    syntax: BitLisp's own reader, with every symbol it would reject
+    bound the way upstream reads it, a CLVM-only operator as its
+    opcode and any other name, foo-bar say, as the bytes of the name.
+    Text the two syntaxes read differently reads as BitLisp: a ;
+    comment, BitLisp's own operator names secp_verify and
+    sha256tree, 0X hex, a quote inside a bare token, whitespace
+    other than space, tab, and the line ends, and digits outside
+    ASCII. No vendored case holds any of these."""
+    symbols = {token: token.encode() for token, _ in tokenize(text) if definable(token)}
+    return assemble(text, symbols | CLVM_ONLY)
 
 
 class Case:
+    """One vendored file: leading # comments, a brun command line,
+    then the stdout it is expected to print."""
+
     def __init__(self, path):
-        self.path = path
         lines = path.read_text().splitlines()
         while lines and lines[0].startswith("#"):
             lines.pop(0)
         if not lines:
             raise CaseError("no command line")
-        self.command = lines[0]
+        self.command = lines.pop(0)
         self._parse_command(shlex.split(self.command))
-        self._parse_expected(lines[1:])
+        self._parse_expected(lines)
 
     def _parse_command(self, args):
-        if not args or args[0] != "brun":
+        if args[:1] != ["brun"]:
             raise CaseError(f"not a brun command: {self.command}")
-        self.show_cost = False
-        self.dump = False
-        self.verbose = False
+        self.show_cost = self.dump = self.verbose = False
         self.max_cost = None
         positional = []
-        i = 1
-        while i < len(args):
-            arg = args[i]
+        args = iter(args[1:])
+        for arg in args:
             if arg in ("-c", "--cost"):
-                self.show_cost = True
-            elif arg == "--strict":
-                # Only changes which FAIL spelling the file records:
-                # strict brun rejects unknown operators that bitlisp
-                # rejects unconditionally.
-                pass
-            elif arg in ("-n", "--no-keywords"):
-                pass  # changes brun's result printing, not its semantics
+                self.show_cost = True  # a cost line precedes the result
             elif arg in ("-d", "--dump"):
-                self.dump = True
+                self.dump = True  # the result is printed as serialized hex
             elif arg in ("-v", "--verbose"):
-                self.verbose = True
+                self.verbose = True  # an evaluation trace follows the result
             elif arg in ("-m", "--max-cost"):
-                i += 1
                 try:
-                    self.max_cost = int(args[i])
-                except IndexError, ValueError:
+                    self.max_cost = int(next(args))
+                except StopIteration, ValueError:
                     raise CaseError(f"bad max cost: {self.command}") from None
                 if self.max_cost <= 0:
                     raise CaseError(f"non-positive max cost: {self.command}")
-            elif arg.startswith("--backend"):
-                pass  # selects among upstream backends with equal semantics
+            elif arg in NO_OP_FLAGS or arg.startswith("--backend"):
+                pass
             elif arg.startswith("-") and not arg[1:].isdigit():
                 raise CaseError(f"unrecognized flag {arg}: {self.command}")
             else:
                 positional.append(arg)
-            i += 1
         if not 1 <= len(positional) <= 2:
             raise CaseError(f"expected program [env]: {self.command}")
-        self.program_text = positional[0]
-        self.env_text = positional[1] if len(positional) == 2 else "()"
+        self.program_text, self.env_text = (*positional, "()")[:2]
 
     def _parse_expected(self, lines):
-        # Everything past the primary lines is the -v trace, present
-        # only in verbose cases.
-        def check_trailing(rest):
-            if any(line.strip() for line in rest) and not self.verbose:
-                raise CaseError(f"unexpected trailing output: {self.path}")
-
         if not lines:
-            raise CaseError(f"no expected output: {self.path}")
-        if lines[0].startswith("FAIL: "):
-            message = lines[0][len("FAIL: ") :]
-            for fragment, outcome in FAIL_RULES:
-                if fragment in message:
-                    self.expected = ("err", outcome)
-                    check_trailing(lines[1:])
-                    return
-            raise CaseError(f"unmapped FAIL message: {message}")
-        index = 0
+            raise CaseError("no expected output")
         self.expected_cost = None
-        if self.show_cost:
-            if not lines[0].startswith("cost = "):
-                raise CaseError(f"missing cost line: {self.path}")
-            self.expected_cost = int(lines[0][len("cost = ") :])
-            index = 1
-        if index >= len(lines):
-            raise CaseError(f"missing result line: {self.path}")
-        self.expected = ("ok", lines[index])
-        check_trailing(lines[index + 1 :])
-
-
-def run_bitlisp(program_bytes, env_bytes, max_cost):
-    try:
-        cost, result = run_serialized(program_bytes, env_bytes, max_cost)
-    except BitLispError as exc:
-        return ("err", exc.code)
-    return ("ok", cost, result)
-
-
-def run_consensus(program_bytes, env_bytes, max_cost):
-    try:
-        cost, node = chia_rs.run_chia_program(program_bytes, env_bytes, max_cost, 0)
-    except Exception as exc:  # chia_rs raises ValueError
-        return ("err", str(exc))
-    stack = [node]
-    build = []
-    while stack:
-        item = stack.pop()
-        if item.atom is not None:
-            build.append(item.atom)
+        if lines[0].startswith("FAIL: "):
+            message = lines.pop(0)[len("FAIL: ") :]
+            kinds = [kind for fragment, kind in FAIL_RULES if fragment in message]
+            if not kinds:
+                raise CaseError(f"unmapped FAIL message: {message}")
+            self.expected = ("err", kinds[0])
         else:
-            left, right = item.pair
-            build.append(None)
-            stack.append(right)
-            stack.append(left)
-    tree = []
-    for item in reversed(build):
-        if item is None:
-            left = tree.pop()
-            right = tree.pop()
-            tree.append((left, right))
-        else:
-            tree.append(item)
-    (root,) = tree
-    return ("ok", cost, serialize(root))
+            if self.show_cost:
+                if not lines[0].startswith("cost = "):
+                    raise CaseError("missing cost line")
+                self.expected_cost = int(lines.pop(0)[len("cost = ") :])
+            if not lines:
+                raise CaseError("missing result line")
+            self.expected = ("ok", lines.pop(0))
+        if any(line.strip() for line in lines) and not self.verbose:
+            raise CaseError("unexpected trailing output")
 
 
-def expected_result_bytes(case):
-    _, result_text = case.expected
-    if case.dump:
-        try:
-            return bytes.fromhex(result_text)
-        except ValueError:
-            raise CaseError(f"bad dump hex: {result_text!r}") from None
-    return serialize(read_text(result_text))
+def expected_hex(case):
+    """The expected result of a success case, serialized, as hex."""
+    text = case.expected[1]
+    if not case.dump:
+        return serialize(read_text(text)).hex()
+    try:
+        return bytes.fromhex(text).hex()
+    except ValueError:
+        raise CaseError(f"bad dump hex: {text!r}") from None
 
 
 def judge(case):
-    """Returns a bucket name, or raises CaseError with the finding."""
+    """Returns the case's bucket, or raises CaseError with the finding."""
+    status, expected = case.expected
+    wants_reader = case.expected == ("err", "reader")
     try:
-        program = read_text(case.program_text)
+        program = serialize(read_text(case.program_text))
     except ReaderError as exc:
-        if case.expected == ("err", "reader"):
+        if wants_reader:
             return "reader"
         raise CaseError(f"reader rejected the program: {exc}") from None
-    if case.expected == ("err", "reader"):
+    if wants_reader:
         raise CaseError("upstream's reader rejected this, ours parsed it")
-    program_bytes = serialize(program)
-    env_bytes = serialize(read_text(case.env_text))
-    budget = case.max_cost if case.max_cost is not None else MAX_COST
-    outcome = run_bitlisp(program_bytes, env_bytes, budget)
+    env = serialize(read_text(case.env_text))
+    budget = case.max_cost or MAX_COST
+    bl = run_bitlisp(program, env, budget)
+    rs = run_rs(program, env, budget)
 
-    kind = case.expected[1] if case.expected[0] == "err" else None
-    if kind in DIVERGENCE_BUCKETS or case.expected[0] == "ok":
-        bucket = divergence_bucket(case, outcome)
-        if bucket is not None:
-            if kind is not None and kind != bucket:
-                raise CaseError(f"expected divergence {kind}, bitlisp gave {bucket}")
-            if bucket == "D6":
-                check_d6(case, outcome, program_bytes, env_bytes, budget)
-            elif case.expected[0] == "ok":
-                check_consensus_reproduces(case, program_bytes, env_bytes, budget)
-            return bucket
-        if kind is not None:
-            raise CaseError(f"expected divergence {kind}, bitlisp gave {outcome}")
+    by_design = None
+    if bl == ("err", "unknown_operator"):
+        bls = any(name in case.command for name in ("point_add", "pubkey_for_exp"))
+        by_design = "D1" if bls else "D3"
+    elif bl == ("err", "operator_not_atom"):
+        by_design = "D4"
 
-    if case.expected[0] == "ok":
-        if outcome == ("err", "arg_too_long"):
-            # The corpus expectation predates the consensus operand
-            # limits, which the Python clvm package never enforced.
-            # bitlisp must agree with the consensus oracle instead. A
-            # bare InvalidOperatorArg with no more specific fragment is
-            # the oracle's operand size limit, so any of its argument
-            # errors carrying a specific fragment does not qualify.
-            consensus = run_consensus(program_bytes, env_bytes, budget)
-            if (
-                consensus[0] == "err"
-                and "InvalidOperatorArg" in consensus[1]
-                and not any(f in consensus[1] for f in RS_SPECIFIC_ARG_ERRORS)
-            ):
+    if status == "ok":
+        if bl == ("err", "arg_too_long"):
+            # The file predates the consensus operand limits, which
+            # the Python package never enforced.
+            if classify(rs, RS_ERRORS) == bl:
                 return "py_limits"
-            raise CaseError(f"arg_too_long but consensus oracle gave {consensus}")
-        if outcome[0] != "ok":
-            raise CaseError(f"expected success, bitlisp raised {outcome[1]}")
-        _, cost, result = outcome
-        expected = expected_result_bytes(case)
-        if result != expected:
-            raise CaseError(f"result {result.hex()} != expected {expected.hex()}")
-        if case.expected_cost is not None and cost != case.expected_cost:
-            raise CaseError(f"cost {cost} != expected {case.expected_cost}")
-        consensus = run_consensus(program_bytes, env_bytes, budget)
-        if consensus != ("ok", cost, result):
-            raise CaseError(f"consensus oracle disagrees: {consensus}")
-        return "match"
-
-    if outcome[0] != "err":
-        raise CaseError(f"expected {kind}, bitlisp succeeded: {outcome}")
-    code = outcome[1]
-    if code == kind:
-        return "match"
-    raise CaseError(f"expected {kind}, bitlisp raised {code}")
-
-
-def divergence_bucket(case, outcome):
-    if case.expected == ("err", "D6"):
-        # Not an error bucket: bitlisp must succeed where the Python
-        # oracle deprecates. check_d6 asserts the successful outcome.
+            raise CaseError(f"bitlisp gave {bl}, the consensus oracle {rs}")
+        if (
+            rs[0] != "ok"
+            or rs[2] != expected_hex(case)
+            or case.expected_cost not in (None, rs[1])
+        ):
+            raise CaseError(f"consensus oracle does not reproduce the file: {rs}")
+        if bl == rs:
+            return "match"
+        if by_design is None:
+            raise CaseError(f"bitlisp gave {bl}, the consensus oracle {rs}")
+        return by_design
+    if expected == "D6":
+        if bl[0] != "ok" or bl != rs:
+            raise CaseError(f"D6: bitlisp gave {bl}, the consensus oracle {rs}")
         return "D6"
-    if outcome[0] != "err":
-        return None
-    code = outcome[1]
-    if code == "unknown_operator":
-        bls = ("point_add", "pubkey_for_exp")
-        return "D1" if any(name in case.command for name in bls) else "D3"
-    if code == "operator_not_atom":
-        return "D4"
-    return None
-
-
-def check_d6(case, outcome, program_bytes, env_bytes, budget):
-    if outcome[0] != "ok":
-        raise CaseError(f"D6 expects floor division, bitlisp: {outcome}")
-    consensus = run_consensus(program_bytes, env_bytes, budget)
-    if consensus != outcome:
-        raise CaseError(f"D6 consensus mismatch: bitlisp {outcome}, oracle {consensus}")
-
-
-def check_consensus_reproduces(case, program_bytes, env_bytes, budget):
-    """A divergence-bucket success expectation is still consensus behavior.
-
-    bitlisp rejects these programs by design, so the file's (cost,
-    result) can only be validated against the consensus oracle, and a
-    drifted expectation must fail loudly rather than ride the bucket.
-    """
-    expected = expected_result_bytes(case)
-    consensus = run_consensus(program_bytes, env_bytes, budget)
-    if consensus[0] != "ok" or consensus[2] != expected:
-        raise CaseError(f"consensus oracle does not reproduce the file: {consensus}")
-    if case.expected_cost is not None and consensus[1] != case.expected_cost:
-        raise CaseError(
-            f"consensus cost {consensus[1]} != expected {case.expected_cost}"
-        )
+    if expected in ("D1", "D3", "D4"):
+        if by_design != expected:
+            raise CaseError(f"expected {expected}, bitlisp gave {by_design or bl}")
+        return by_design
+    if bl != ("err", expected):
+        raise CaseError(f"expected {expected}, bitlisp gave {bl}")
+    return "match"
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--root", default="vectors/upstream/clvm")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args()
@@ -503,29 +264,20 @@ def main():
     if not paths:
         print(f"no cases under {root}", file=sys.stderr)
         return 1
-    counts = {}
-    failures = []
+    counts = Counter()
     for path in paths:
         name = path.relative_to(root).as_posix()
         try:
             bucket = judge(Case(path))
         except (CaseError, ReaderError) as exc:
-            failures.append(f"{name}: {exc}")
-            continue
-        counts[bucket] = counts.get(bucket, 0) + 1
-        if args.verbose and bucket != "match":
+            bucket = "findings"
+            print(f"FINDING {name}: {exc}", file=sys.stderr)
+        counts[bucket] += 1
+        if args.verbose and bucket not in ("match", "findings"):
             print(f"{bucket}: {name}")
-
-    total = len(paths)
-    summary = ", ".join(
-        f"{counts[key]} {key}"
-        for key in ("match", "D1", "D3", "D4", "D6", "py_limits", "reader")
-        if key in counts
-    )
-    print(f"{total} cases: {summary}, {len(failures)} findings")
-    for failure in failures:
-        print(f"FINDING {failure}", file=sys.stderr)
-    return 1 if failures else 0
+    summary = ", ".join(f"{counts[bucket]} {bucket}" for bucket in BUCKETS)
+    print(f"{len(paths)} cases: {summary}")
+    return 1 if counts["findings"] else 0
 
 
 if __name__ == "__main__":

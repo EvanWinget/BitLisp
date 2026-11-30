@@ -170,10 +170,9 @@ def run(count, seed, require_libsecp):
     valid = mutated = shape = 0
     for index in range(count):
         privkey = rng.randbytes(32)
-        keypair = compute_xonly_pubkey(privkey)
-        if keypair[0] is None:
+        pubkey = compute_xonly_pubkey(privkey)[0]
+        if pubkey is None:
             continue
-        pubkey = keypair[0]
         msg = rng.randbytes(32)
         sig = sign_schnorr(privkey, msg, aux=rng.randbytes(32))
         if sig is None:
@@ -183,51 +182,18 @@ def run(count, seed, require_libsecp):
         check_agreement(failures, libsecp, f"#{index} valid", pubkey, msg, sig, ok)
         valid += 1
 
+        mutations = (
+            ("sig bitflip", pubkey, msg, flip_bit(rng, sig)),
+            ("msg bitflip", pubkey, flip_bit(rng, msg), sig),
+            ("pk bitflip", flip_bit(rng, pubkey), msg, sig),
+            ("s past order", pubkey, msg, sig[:32] + (N + 1).to_bytes(32, "big")),
+            ("r past field", pubkey, msg, (P + 1).to_bytes(32, "big") + sig[32:]),
+            ("off-curve pk", OFF_CURVE_X, msg, sig),
+        )
         fail = ("err", "secp_verify_failed")
-        check_agreement(
-            failures,
-            libsecp,
-            f"#{index} sig bitflip",
-            pubkey,
-            msg,
-            flip_bit(rng, sig),
-            fail,
-        )
-        check_agreement(
-            failures,
-            libsecp,
-            f"#{index} msg bitflip",
-            pubkey,
-            flip_bit(rng, msg),
-            sig,
-            fail,
-        )
-        pk_flipped = flip_bit(rng, pubkey)
-        check_agreement(
-            failures, libsecp, f"#{index} pk bitflip", pk_flipped, msg, sig, fail
-        )
-        check_agreement(
-            failures,
-            libsecp,
-            f"#{index} s past order",
-            pubkey,
-            msg,
-            sig[:32] + (N + 1).to_bytes(32, "big"),
-            fail,
-        )
-        check_agreement(
-            failures,
-            libsecp,
-            f"#{index} r past field",
-            pubkey,
-            msg,
-            (P + 1).to_bytes(32, "big") + sig[32:],
-            fail,
-        )
-        check_agreement(
-            failures, libsecp, f"#{index} off-curve pk", OFF_CURVE_X, msg, sig, fail
-        )
-        mutated += 6
+        for label, *triple in mutations:
+            check_agreement(failures, libsecp, f"#{index} {label}", *triple, fail)
+        mutated += len(mutations)
 
         # Operator-only shapes: the tri-state empty signature and the
         # width defects, outside the verifiers' domain.
@@ -235,7 +201,7 @@ def run(count, seed, require_libsecp):
         if empty != ("ok", SECP_VERIFY_TOTAL, "80"):
             failures.append(f"#{index} empty sig: operator={empty}")
         truncated = operator_outcome(pubkey, msg, sig[:63])
-        if truncated != ("err", "secp_verify_failed"):
+        if truncated != fail:
             failures.append(f"#{index} 63-byte sig: operator={truncated}")
         shape += 2
 
