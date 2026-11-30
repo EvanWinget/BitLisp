@@ -260,56 +260,22 @@ Shared definitions, matching base consensus exactly:
   Base consensus enforces relative locks only when the disable
   flag is clear and the transaction's version is at least 2.
 
-Failure of a locktime assert is the error
-`unsatisfied_locktime_assert`. Failure of a sequence assert is the
-error `unsatisfied_sequence_assert`.
-
 This family is stage 4 work: every assert reads a
 transaction-level field (`locktime` or `version`), so its outcome
 can change when spends are recombined into a different
 transaction. The composition guarantee states the discipline under
 which recombination preserves it.
 
-### ASSERT_LOCKTIME_HEIGHT (`0x20`)
+Each condition claims nothing and asserts every clause of its
+row, with the row's error on violation. `version` is compared
+unsigned, as the transaction view defines the field.
 
-**Semantics.** Claims nothing. Asserts all of the following, with
-`unsatisfied_locktime_assert` on violation:
-
-- the spending input's own sequence is not final,
-- the transaction's `locktime` is height-typed,
-- `locktime` >= `height`.
-
-### ASSERT_LOCKTIME_TIME (`0x21`)
-
-**Semantics.** Claims nothing. Asserts all of the following, with
-`unsatisfied_locktime_assert` on violation:
-
-- the spending input's own sequence is not final,
-- the transaction's `locktime` is time-typed,
-- `locktime` >= `time`.
-
-### ASSERT_SEQUENCE_HEIGHT (`0x22`)
-
-**Semantics.** Claims nothing. Asserts all of the following, with
-`unsatisfied_sequence_assert` on violation:
-
-- the transaction's `version` is at least 2, compared unsigned as
-  the transaction view defines the field,
-- the spending input's own sequence has the disable flag clear,
-- that sequence's type flag is clear (the value counts blocks),
-- that sequence's value is at least `blocks`.
-
-### ASSERT_SEQUENCE_TIME (`0x23`)
-
-**Semantics.** Claims nothing. Asserts all of the following, with
-`unsatisfied_sequence_assert` on violation:
-
-- the transaction's `version` is at least 2, compared unsigned as
-  the transaction view defines the field,
-- the spending input's own sequence has the disable flag clear,
-- that sequence's type flag is set (the value counts 512-second
-  units),
-- that sequence's value is at least `units`.
+| condition | asserts all of | error |
+| --- | --- | --- |
+| `ASSERT_LOCKTIME_HEIGHT` | the spending input's own sequence is not final, `locktime` is height-typed, `locktime` >= `height` | `unsatisfied_locktime_assert` |
+| `ASSERT_LOCKTIME_TIME` | the spending input's own sequence is not final, `locktime` is time-typed, `locktime` >= `time` | `unsatisfied_locktime_assert` |
+| `ASSERT_SEQUENCE_HEIGHT` | `version` is at least 2, the spending input's own sequence has the disable flag clear, its type flag is clear, its value is at least `blocks` | `unsatisfied_sequence_assert` |
+| `ASSERT_SEQUENCE_TIME` | `version` is at least 2, the spending input's own sequence has the disable flag clear, its type flag is set, its value is at least `units` | `unsatisfied_sequence_assert` |
 
 ### Self asserts (`0x30` to `0x33`, `0x38`, `0x39`)
 
