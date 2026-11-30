@@ -62,10 +62,10 @@ END_PAYLOAD = b"\x00" * 32
 # so any source change is a deliberate re-pin of both literals and
 # the vector files.
 SINGLETON_MOD_HASH = bytes.fromhex(
-    "15d44b7d58dfa717679dfdeb583bb42a749bf9188dc5d7661171fdf89e8c3714"
+    "c25518d6c55d155a276735af6731283801da634a0119b9fc67bbec41eb237a3d"
 )
 OWNER_INNER_MOD_HASH = bytes.fromhex(
-    "40977e84db61eef5f52c9ac9b46dd2e2fbd6439674f50dd7a00ced5daf523bf0"
+    "282dadfbe41ef3a9095ac19e4b4464700fbe637954c4261c25ae3bf610897abd"
 )
 
 SINGLETON_NODE, _ = compile_program(
