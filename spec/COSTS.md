@@ -284,22 +284,7 @@ witness-carried operands.
 
 Condition costs accrue on the same per-input budget as evaluation
 cost, under the accounting and charge order of VALIDATION.md rule
-5: for each condition in list order, every encoding check first,
-then the condition's whole cost as one checked charge, then, for
-the derivation entry, the point derivation. The budget is
-inclusive and bursting it raises `cost_exceeded`, the VM budget
-semantics unchanged.
-
-Every condition cost is a flat per-opcode constant. Per-byte terms
-are deliberately absent: every operand byte of a condition list
-was already priced before this table sees it, at
-`MALLOC_COST_PER_BYTE = 10` when evaluation built the atom or by
-the weight mapping's per-byte charge on the serialized witness
-when the solution carried it, which section 9 requires to be at
-least the 2 per byte the sha256 table entry charges for hashing.
-Byte-linear validation work on operands, compares and ledger keys
-included, is therefore bounded by work already paid, and a
-per-byte term here would charge those bytes twice.
+5. Every condition cost is a flat per-opcode constant.
 
 Every constant in this table is PROVISIONAL: the Phase 4
 measurement pass re-prices all five against the measured
@@ -313,38 +298,10 @@ implementation.
 | `TAPROOT_TWEAK_COST` | 1,300,000 (PROVISIONAL) | The point derivation, once per CREATE_OUTPUT_TAPROOT |
 | `CREATE_OUTPUT_COST` | 1,350,000 (PROVISIONAL) | Each output claim |
 
-The derivation entry charges a sum: CREATE_OUTPUT_TAPROOT
-charges `CREATE_OUTPUT_COST + TAPROOT_TWEAK_COST = 2,650,000` as
-one charge before its derivation runs. ASSERT_MY_TAPTREE proves
-its identity fact by reading the internal key and merkle root
-base consensus already authenticated from the control block, so
-it performs no derivation and charges `CONDITION_GENERIC_COST`
-alone. A reserved condition
-charges exactly its declared cost, floor 500 (VALIDATION.md rule
-6). There is no per-spend constant: this table charges conditions
-only, and any fixed per-input overhead belongs to the weight
-mapping (section 9).
-
-`CONDITION_SIG_ASSERT_COST` equals `SECP_VERIFY_COST` (section 8)
-deliberately: both price one BIP340 verification, so one Phase 4
-measurement settles both, and a program can never buy the same
-verification cheaper in one layer than the other. The charge lands
-at parse while the verification itself runs in validation stage 5,
-so the work is always paid before it is performed.
-`TAPROOT_TWEAK_COST` adopts the same magnitude as a deliberate
-overprice: a point lift and one fixed-base multiplication cost
-less than a verification. The generic, message, and output-claim
-constants adopt the deployed Chia magnitudes, and the output
-claim's shape is flat: a linear per-output price with the
-per-input budget as the bound (provenance and rationale in
-[docs/condition-record.md](../docs/condition-record.md)).
-
-The seal conditions charge `CONDITION_GENERIC_COST` per
-occurrence for their 32-byte compare. The txid and outputs-hash
-derivations they read are transaction-level work, linear in the
-transaction's own serialization, and are priced by the weight
-mapping's per-byte charge on the transaction rather than by any
-per-occurrence term here.
+CREATE_OUTPUT_TAPROOT charges
+`CREATE_OUTPUT_COST + TAPROOT_TWEAK_COST = 2,650,000`. A reserved
+condition charges its declared cost (VALIDATION.md rule 6). There
+is no per-spend constant.
 
 Worked examples, pinned by vectors: a condition list holding one
 CREATE_OUTPUT and one ASSERT_MY_AMOUNT charges
