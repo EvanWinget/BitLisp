@@ -42,44 +42,30 @@ def uncurry(program):
     (program, None) when the tree is not exactly the curried shape.
     A curry of zero values returns (inner, []), a different answer
     from not curried."""
-    parts = _operands(program, _APPLY)
-    if parts is None:
+    layer = _quoted_operand(program, _APPLY)
+    if layer is None:
         return program, None
-    quoted, core = parts
-    inner = _unquote(quoted)
-    if inner is None:
-        return program, None
+    inner, core = layer
     values = []
     while core != _ENV_ROOT:
-        parts = _operands(core, _CONS)
-        if parts is None:
+        layer = _quoted_operand(core, _CONS)
+        if layer is None:
             return program, None
-        quoted, core = parts
-        value = _unquote(quoted)
-        if value is None:
-            return program, None
+        value, core = layer
         values.append(value)
     return inner, values
 
 
-def _operands(node, operator):
-    """The two operands of an exactly-two-operand application of
-    the operator, or None. A third operand, an improper tail, or a
-    different head all decline."""
-    if not is_pair(node) or node[0] != operator:
+def _quoted_operand(node, operator):
+    """The value and the second operand of exactly
+    (operator (q . value) second), or None. A different head, an
+    unquoted first operand, a third operand, and an improper tail
+    all decline. A quoted nil is b"", so callers test against None."""
+    if not is_pair(node) or node[0] != operator or not is_pair(node[1]):
         return None
-    rest = node[1]
-    if not is_pair(rest):
+    quoted, tail = node[1]
+    if not is_pair(quoted) or quoted[0] != _QUOTE:
         return None
-    tail = rest[1]
     if not is_pair(tail) or tail[1] != NIL:
         return None
-    return rest[0], tail[0]
-
-
-def _unquote(node):
-    """The quoted value, or None when the node is not a quote
-    pair. A quoted nil is b"", so callers test against None."""
-    if not is_pair(node) or node[0] != _QUOTE:
-        return None
-    return node[1]
+    return quoted[1], tail[0]
