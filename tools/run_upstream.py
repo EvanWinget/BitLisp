@@ -109,9 +109,11 @@ def read_text(text):
     syntax: BitLisp's own reader, with every symbol it would reject
     bound the way upstream reads it, a CLVM-only operator as its
     opcode and any other name, foo-bar say, as the bytes of the name.
-    Text the two syntaxes read differently, a ; comment or BitLisp's
-    own operator names secp_verify and sha256tree, reads as BitLisp:
-    no vendored case holds any."""
+    Text the two syntaxes read differently reads as BitLisp: a ;
+    comment, BitLisp's own operator names secp_verify and
+    sha256tree, 0X hex, a quote inside a bare token, whitespace
+    other than space, tab, and the line ends, and digits outside
+    ASCII. No vendored case holds any of these."""
     symbols = {token: token.encode() for token, _ in tokenize(text) if definable(token)}
     return assemble(text, symbols | CLVM_ONLY)
 
