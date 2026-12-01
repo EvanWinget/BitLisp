@@ -52,7 +52,7 @@ from bitlisp.operators import OPERATORS
 from bitlisp.sexp import NIL, atom_to_int, int_to_atom, is_atom, is_pair
 
 from .keywords import ATOM_TO_NAME
-from .printer import _atom_text
+from .printer import disassemble
 from .reader import ParseError, _known_token, _parse, definable, tokenize
 
 _QUOTE = b"\x01"
@@ -200,34 +200,7 @@ def source_text(tree):
     written. A root atom is data, never operator position, so a
     constant whose bytes happen to be an opcode prints as its
     value, not as the operator's name."""
-    pieces = []
-    stack = [(0, tree, False)]
-    while stack:
-        kind, current, operator_position = stack.pop()
-        if kind == 1:
-            if isinstance(current, Symbol):
-                pieces.append(" . ")
-                pieces.append(current.name)
-                pieces.append(")")
-            elif current == NIL:
-                pieces.append(")")
-            elif is_atom(current):
-                pieces.append(" . ")
-                pieces.append(_atom_text(current, False))
-                pieces.append(")")
-            else:
-                pieces.append(" ")
-                stack.append((1, current[1], False))
-                stack.append((0, current[0], False))
-        elif isinstance(current, Symbol):
-            pieces.append(current.name)
-        elif is_atom(current):
-            pieces.append(_atom_text(current, operator_position))
-        else:
-            pieces.append("(")
-            stack.append((1, current[1], False))
-            stack.append((0, current[0], True))
-    return "".join(pieces)
+    return disassemble(tree, spell=lambda symbol: symbol.name)
 
 
 def _leaves(tree):
