@@ -68,53 +68,11 @@ _ANY = b"\x21"
 # VM's path lookup numbers them.
 _TOP, _LEFT, _RIGHT = 1, 2, 3
 
-(
-    _PROGRAM,
-    _DEFUN,
-    _DEFUN_INLINE,
-    _DEFCONSTANT,
-    _INCLUDE,
-    _IF,
-    _LET,
-    _LIST,
-    _LIST_STAR,
-    _ASSERT,
-    _AND,
-    _OR,
-) = (
-    "program",
-    "defun",
-    "defun-inline",
-    "defconstant",
-    "include",
-    "if",
-    "let",
-    "list",
-    "list*",
-    "assert",
-    "and",
-    "or",
-)
-RESERVED_WORDS = frozenset(
-    {
-        _PROGRAM,
-        _DEFUN,
-        _DEFUN_INLINE,
-        _DEFCONSTANT,
-        _INCLUDE,
-        _IF,
-        _LET,
-        _LIST,
-        _LIST_STAR,
-        _ASSERT,
-        _AND,
-        _OR,
-    }
-)
-
 # The declaration heads a program form accepts, the one tuple the
 # REPL's line dispatch reads too, so the two surfaces cannot drift.
-DECLARATION_KEYWORDS = (_DEFUN, _DEFUN_INLINE, _DEFCONSTANT, _INCLUDE)
+DECLARATION_KEYWORDS = ("defun", "defun-inline", "defconstant", "include")
+_EXPRESSION_FORMS = ("if", "let", "list", "list*", "assert", "and", "or")
+RESERVED_WORDS = frozenset({"program", *DECLARATION_KEYWORDS, *_EXPRESSION_FORMS})
 
 # How deep inline calls may nest inside inline bodies before the
 # compiler rejects the program: recursion needs the function tree,
@@ -355,11 +313,11 @@ class Definitions:
         include form is not a declaration: the caller splices its
         file's declarations and adds each of those."""
         keyword = declaration_keyword(form)
-        if keyword == _DEFUN:
+        if keyword == "defun":
             return self.add_defun(form, taken)
-        if keyword == _DEFUN_INLINE:
+        if keyword == "defun-inline":
             return self.add_defun_inline(form, taken)
-        if keyword == _DEFCONSTANT:
+        if keyword == "defconstant":
             return self.add_defconstant(form, taken)
         raise CompileError("expected defun, defun-inline, defconstant, or include")
 
@@ -374,13 +332,13 @@ class Definitions:
         """Adds one (defun name params body) source form. The body
         is stored as written and compiles when a program reaches it,
         so definitions may reference names that arrive later."""
-        return self._add_function(form, _DEFUN, self.functions, taken)
+        return self._add_function(form, "defun", self.functions, taken)
 
     def add_defun_inline(self, form, taken=frozenset()):
         """Adds one (defun-inline name params body) source form.
         The body is stored as written and splices at each call site
         a program reaches, never entering the function tree."""
-        return self._add_function(form, _DEFUN_INLINE, self.inlines, taken)
+        return self._add_function(form, "defun-inline", self.inlines, taken)
 
     def add_defconstant(self, form, taken=frozenset()):
         """Adds one (defconstant name value) source form. The value
@@ -388,7 +346,7 @@ class Definitions:
         the reference VM now, under CONSTANT_COST_BUDGET, so a
         constant holds computed data and sees only what is declared
         above it. Declaration order matters for constants alone."""
-        items = _form_items(form, _DEFCONSTANT, 3)
+        items = _form_items(form, "defconstant", 3)
         name = self._claim(items[1], taken)
         try:
             program, _ = _compile(self, None, items[2])
@@ -418,10 +376,10 @@ def _form_items(form, keyword, count):
 
 
 _FORM_SHAPES = {
-    _DEFUN: "(defun name params body)",
-    _DEFUN_INLINE: "(defun-inline name params body)",
-    _DEFCONSTANT: "(defconstant name value)",
-    _INCLUDE: '(include "file")',
+    "defun": "(defun name params body)",
+    "defun-inline": "(defun-inline name params body)",
+    "defconstant": "(defconstant name value)",
+    "include": '(include "file")',
 }
 
 
@@ -725,21 +683,21 @@ class _Compilation:
 
     def _named_form(self, head, tail, bindings):
         name = head.name
-        if name == _IF:
+        if name == "if":
             return self._if(head, tail, bindings)
-        if name == _LET:
+        if name == "let":
             return self._let(head, tail, bindings)
-        if name == _LIST:
+        if name == "list":
             return self._list(head, tail, bindings)
-        if name == _LIST_STAR:
+        if name == "list*":
             return self._list_star(head, tail, bindings)
-        if name == _ASSERT:
+        if name == "assert":
             return self._assert(head, tail, bindings)
-        if name == _AND:
+        if name == "and":
             return self._and(head, tail, bindings)
-        if name == _OR:
+        if name == "or":
             return self._or(head, tail, bindings)
-        if name in (_PROGRAM, _DEFUN, _DEFUN_INLINE, _DEFCONSTANT, _INCLUDE):
+        if name == "program" or name in DECLARATION_KEYWORDS:
             raise CompileError(f"{name} form is not an expression", head.offset)
         if name in bindings:
             raise CompileError(f"{name!r} is a parameter, not a function", head.offset)
@@ -752,7 +710,7 @@ class _Compilation:
         raise CompileError(f"unknown name {name!r}", head.offset)
 
     def _if(self, head, tail, bindings):
-        items = _proper_items(tail, _IF, head.offset)
+        items = _proper_items(tail, "if", head.offset)
         if len(items) != 3:
             raise CompileError("if takes a condition and two branches", head.offset)
         condition, then_branch, else_branch = (
@@ -761,7 +719,7 @@ class _Compilation:
         return _lazy_if(condition, then_branch, else_branch)
 
     def _list(self, head, tail, bindings):
-        items = _proper_items(tail, _LIST, head.offset)
+        items = _proper_items(tail, "list", head.offset)
         compiled = [self.expression(item, bindings) for item in items]
         return _cons_onto(compiled, NIL)
 
@@ -769,14 +727,14 @@ class _Compilation:
         # The last argument is the tail the others cons onto, so
         # the built list ends in it instead of nil, and a lone
         # tail compiles bare.
-        items = _proper_items(tail, _LIST_STAR, head.offset)
+        items = _proper_items(tail, "list*", head.offset)
         if not items:
             raise CompileError("list* takes items and a final tail", head.offset)
         compiled = [self.expression(item, bindings) for item in items]
         return _cons_onto(compiled[:-1], compiled[-1])
 
     def _assert(self, head, tail, bindings):
-        items = _proper_items(tail, _ASSERT, head.offset)
+        items = _proper_items(tail, "assert", head.offset)
         if not items:
             raise CompileError("assert takes conditions and a final value", head.offset)
         compiled = [self.expression(item, bindings) for item in items]
@@ -788,7 +746,7 @@ class _Compilation:
         return result
 
     def _and(self, head, tail, bindings):
-        items = _proper_items(tail, _AND, head.offset)
+        items = _proper_items(tail, "and", head.offset)
         # The result is boolean, 1 or nil, never an operand's
         # value, and the first falsy operand ends evaluation.
         result = _TRUE
@@ -798,7 +756,7 @@ class _Compilation:
         return result
 
     def _or(self, head, tail, bindings):
-        items = _proper_items(tail, _OR, head.offset)
+        items = _proper_items(tail, "or", head.offset)
         # 1 at the first truthy operand, which ends evaluation, nil
         # when every operand is falsy.
         result = NIL
@@ -830,7 +788,7 @@ class _Compilation:
         it against that environment rebuilt from the tail, keeping
         the inline contract: used twice evaluates twice, unused
         never evaluates."""
-        items = _proper_items(tail, _LET, head.offset)
+        items = _proper_items(tail, "let", head.offset)
         if len(items) != 2:
             raise CompileError("let takes bindings and a body", head.offset)
         entries = []
@@ -1019,7 +977,7 @@ def _compile(defs, params, body):
 
 def program_form(tree):
     """True when a source tree is a (program ...) form."""
-    return is_pair(tree) and isinstance(tree[0], Symbol) and tree[0].name == _PROGRAM
+    return is_pair(tree) and isinstance(tree[0], Symbol) and tree[0].name == "program"
 
 
 def _include_name(form):
@@ -1029,7 +987,7 @@ def _include_name(form):
     components under an include directory, and a name that is
     absolute or climbs out of its directory is rejected, so the
     search path is the whole resolution story."""
-    items = _form_items(form, _INCLUDE, 2)
+    items = _form_items(form, "include", 2)
     atom = items[1]
     if isinstance(atom, Symbol):
         raise CompileError(
@@ -1121,7 +1079,7 @@ def _spliced(declarations, include_paths, loaded=None):
         if declaration is _INCLUDE_END:
             chain.pop()
             continue
-        if declaration_keyword(declaration) != _INCLUDE:
+        if declaration_keyword(declaration) != "include":
             result.append((declaration, origin))
             continue
         try:
@@ -1170,7 +1128,7 @@ def compile_program(source, include_paths=()):
     tree = parse_source(source) if isinstance(source, str) else source
     if not program_form(tree):
         raise CompileError("input must be a (program ...) form")
-    items = _proper_items(tree[1], _PROGRAM, tree[0].offset)
+    items = _proper_items(tree[1], "program", tree[0].offset)
     if len(items) < 2:
         raise CompileError(
             "program takes parameters, declarations, and one body",
