@@ -182,8 +182,8 @@ bitwise family, the boolean family, and the crypto family (`sha256`,
 | `0x16` | `ash` arithmetic shift | 2 | Shift of the value's integer reading by a signed count: positive shifts left, negative shifts right with sign extension. |
 | `0x17` | `lsh` logical shift | 2 | Shift of the value's bytes read as an unsigned integer, by a signed count as for `ash`, the result re-encoded signed. |
 | `0x18` | `logand` | 0 or more | Bitwise AND fold over sign-extended two's complement. No arguments gives -1. |
-| `0x19` | `logior` | 0 or more | Bitwise inclusive-OR fold. No arguments gives nil. |
-| `0x1a` | `logxor` | 0 or more | Bitwise exclusive-OR fold. No arguments gives nil. |
+| `0x19` | `logior` | 0 or more | Bitwise inclusive-OR fold over sign-extended two's complement. No arguments gives nil. |
+| `0x1a` | `logxor` | 0 or more | Bitwise exclusive-OR fold over sign-extended two's complement. No arguments gives nil. |
 | `0x1b` | `lognot` | 1 | Bitwise complement, always `-(value + 1)`. |
 | `0x20` | `not` | 1 | TRUE if the argument is nil, nil otherwise. |
 | `0x21` | `any` | 0 or more | TRUE if at least one argument is not nil. No arguments gives nil. |
