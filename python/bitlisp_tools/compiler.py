@@ -230,33 +230,21 @@ def source_text(tree):
     return "".join(pieces)
 
 
-def first_symbol(tree):
-    """The first Symbol in a source tree, or None."""
+def _symbols(tree):
+    """Every Symbol in a source tree, in the order written."""
     stack = [tree]
     while stack:
         current = stack.pop()
         if isinstance(current, Symbol):
-            return current
-        if is_pair(current):
-            stack.append(current[1])
-            stack.append(current[0])
-    return None
-
-
-def _symbol_names(tree):
-    """Every name a source tree mentions, quoted content included:
-    reachability stays conservative and the quote rule is enforced
-    where the content compiles."""
-    names = set()
-    stack = [tree]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, Symbol):
-            names.add(current.name)
+            yield current
         elif is_pair(current):
             stack.append(current[1])
             stack.append(current[0])
-    return names
+
+
+def first_symbol(tree):
+    """The first Symbol in a source tree, or None."""
+    return next(_symbols(tree), None)
 
 
 def _check_name(symbol, what):
@@ -470,24 +458,23 @@ def _check_arity(name, arguments, arity, offset):
 
 
 def _reachable_names(defs, body):
-    """The functions a body can reach, conservatively: every
-    mentioned name counts, shadowing ignored, so the set can only
-    be too large, never too small. An inline body's mentions count
-    through the inline, because its splice will reference them. An
-    unreached body never compiles, so an error inside one surfaces
-    the first time a program reaches it."""
-    reachable = set()
-    walked_inlines = set()
-    pending = _symbol_names(body)
+    """Every name a body mentions, itself or through the function
+    and inline bodies those names lead to. The set is conservative:
+    quoted content and shadowed names count, so it can only be too
+    large, never too small. An inline body's mentions count because
+    its splice will reference them. An unreached body never
+    compiles, so an error inside one surfaces the first time a
+    program reaches it."""
+    names = set()
+    pending = [body]
     while pending:
-        name = pending.pop()
-        if name in defs.functions and name not in reachable:
-            reachable.add(name)
-            pending |= _symbol_names(defs.functions[name][1])
-        elif name in defs.inlines and name not in walked_inlines:
-            walked_inlines.add(name)
-            pending |= _symbol_names(defs.inlines[name][1])
-    return reachable
+        for symbol in _symbols(pending.pop()):
+            if symbol.name not in names:
+                names.add(symbol.name)
+                for space in (defs.functions, defs.inlines):
+                    if symbol.name in space:
+                        pending.append(space[symbol.name][1])
+    return names
 
 
 def _tree_paths(names, root):
