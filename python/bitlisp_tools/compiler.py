@@ -413,19 +413,19 @@ def _bind_inline_params(params, arguments):
     return bindings
 
 
-def _check_arity(name, arguments, arity, offset):
-    """The one arity check every call site shares, so wording and
-    behavior cannot drift apart."""
+def _call_arguments(head, tail, arity):
+    """A call's argument expressions, their count checked against
+    the callee's arity: the one check both kinds of call share, so
+    wording and behavior cannot drift apart."""
+    arguments = _proper_items(tail, head.name, head.offset)
     exact, count = arity
-    if exact and len(arguments) != count:
+    if len(arguments) < count or (exact and len(arguments) > count):
+        least = "" if exact else "at least "
         raise CompileError(
-            f"{name!r} takes {count} argument(s), got {len(arguments)}", offset
+            f"{head.name!r} takes {least}{count} argument(s), got {len(arguments)}",
+            head.offset,
         )
-    if not exact and len(arguments) < count:
-        raise CompileError(
-            f"{name!r} takes at least {count} argument(s), got {len(arguments)}",
-            offset,
-        )
+    return arguments
 
 
 def _reachable_names(defs, body):
@@ -781,9 +781,8 @@ class _Compilation:
         does the same for expansions that multiply a tree per level
         while nesting only a little."""
         name = head.name
-        arguments = _proper_items(tail, name, head.offset)
-        _check_arity(name, arguments, self.defs.inlines[name][2], head.offset)
-        params, body, _ = self.defs.inlines[name]
+        params, body, arity = self.defs.inlines[name]
+        arguments = _call_arguments(head, tail, arity)
         compiled = [self.expression(argument, bindings) for argument in arguments]
         self.inline_depth += 1
         try:
@@ -815,8 +814,7 @@ class _Compilation:
 
     def _call(self, head, tail, bindings):
         name = head.name
-        arguments = _proper_items(tail, name, head.offset)
-        _check_arity(name, arguments, self.defs.functions[name][2], head.offset)
+        arguments = _call_arguments(head, tail, self.defs.functions[name][2])
         # The callee sees the caller's layout rebuilt: the function
         # tree it received at path 2, consed onto the evaluated
         # arguments as a proper list.
