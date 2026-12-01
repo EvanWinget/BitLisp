@@ -296,7 +296,7 @@ the trigger.
     approved unit plan). The unit's charter named sections 2 and 3.
     Sections 1 and 4 were written with them because section 4 is
     the enumeration of failure modes over stages already stated in
-    VALIDATION.md plus the two the scheme adds, `bad_witness` and
+    CONDITIONS.md plus the two the scheme adds, `bad_witness` and
     `leaf_mismatch`, and a stub status line in a normative document
     is the placeholder the quality mandate forbids.
 

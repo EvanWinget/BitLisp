@@ -54,7 +54,7 @@ descriptions, and commit messages*
 
 - [x] `CONDITIONS.md` v0 vocabulary, closed 2026-08-09: 26 normative entries. CREATE_OUTPUT and CREATE_OUTPUT_TAPROOT, the signature asserts at `0x10` to `0x17`, the time asserts, the self asserts, the message family, RESERVE_FEE, and the seals. Every add, decline, and reversal along the way is a numbered decision in `docs/condition-record.md` (decisions 10 to 25, divergences C13 to C22).
 - [x] Minimal Bitcoin tx model in Python, enough to validate against.
-- [x] `VALIDATION.md` and its implementation, novelty first: injective multiset matching, the mixed-transaction rule with its composition guarantee, within-transaction message scoping, sort-bound dedup, and per-condition costing. Decisions 4, 11, 12, 14, 16, 19, and 25 in `docs/condition-record.md`. Every condition cost constant is PROVISIONAL until the Phase 4 measurement pass.
+- [x] The validation rules and their implementation, novelty first: injective multiset matching, the mixed-transaction rule with its composition guarantee, within-transaction message scoping, sort-bound dedup, and per-condition costing. Decisions 4, 11, 12, 14, 16, 19, and 25 in `docs/condition-record.md`. Every condition cost constant is PROVISIONAL until the Phase 4 measurement pass.
 - [x] Invariant suite (hypothesis): conservation, matching injectivity, reorder invariance, removal monotonicity, metamorphic output mutations.
 - [x] Adversarial regression corpus: 241 validation cases at close, the duplicate-CREATE_OUTPUT theft case as vector #1, each case citing its rule.
 - [x] Chia cross-check subset translated family by family, provenance in `docs/condition-record.md` section 2.
@@ -131,12 +131,12 @@ descriptions, and commit messages*
 
 **Goal:** the confidence experiment.
 
-- [ ] Narrow hostile review of `spec/VALIDATION.md` now, not after Phase 4 (2026-09-05, decision by Evan): the validator is finished, it is the novel surface, and a structural finding there reworks everything built on it. One reader who wants it to be wrong, given the spec, the vector runner, and the invariant suites. The fresh-reader predictability exercise owed from Phase 2 runs as part of it.
+- [ ] Narrow hostile review of the validation rules in `spec/CONDITIONS.md` now, not after Phase 4 (2026-09-05, decision by Evan): the validator is finished, it is the novel surface, and a structural finding there reworks everything built on it. One reader who wants it to be wrong, given the spec, the vector runner, and the invariant suites. The fresh-reader predictability exercise owed from Phase 2 runs as part of it.
 - [ ] Essay from the evaluation doc spine, open problems stated plainly, at a tenth the length of the record docs.
 - [ ] Publish `spec/` publicly with the essay.
 - [ ] Website: bitlisp.org (bitlisp.com and .net redirect) serving the essay, rendered spec, and docs from a pinned commit. The site never gates sharing.
 - [ ] In-web playground once the site exists: Pyodide running the real Python reference VM and the v0 compiler. A JavaScript reimplementation is explicitly rejected.
-- [ ] Delving Bitcoin post; direct note to AJ with the measured artifacts and an invitation to break VALIDATION.md.
+- [ ] Delving Bitcoin post; direct note to AJ with the measured artifacts and an invitation to break the validation rules.
 - [ ] Evaluation doc section on covenant emulation by a co-signer, in secure hardware or a federation (added 2026-11-29): a no-fork candidate measured on exit bytes and trust like the others, and a deployment path for these same programs before any fork.
 - [ ] Track objections and revise the evaluation doc against them, including downward.
 - [ ] Owed from Phase 2: the fresh-reader predictability exercise, folded into the validator review above (2026-09-05).

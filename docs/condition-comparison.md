@@ -4,9 +4,8 @@ Informative, not normative. This document places Chia's deployed
 condition vocabulary side by side with BitLisp's v0 vocabulary and
 compares the two validation layers. It is the condition-layer companion
 to [opcode-comparison.md](opcode-comparison.md). The BitLisp columns
-restate [spec/CONDITIONS.md](../spec/CONDITIONS.md) and
-[spec/VALIDATION.md](../spec/VALIDATION.md), which are the normative
-sources. Divergence ids (C1 to C22) and decision ids (D-CC2) refer to
+restate [spec/CONDITIONS.md](../spec/CONDITIONS.md), which is the
+normative source. Divergence ids (C1 to C22) and decision ids (D-CC2) refer to
 [condition-record.md](condition-record.md).
 
 There is no bllsh column. bllsh has no condition layer at all: its
@@ -25,7 +24,7 @@ Sources, as read on 2026-07-31:
   and the clone's head. CHIP-0049 (the Chia 3.0 hard fork, in
   review) revises costs but not the vocabulary, and is noted where
   it matters.
-- **BitLisp**: spec/CONDITIONS.md and spec/VALIDATION.md, Phase 2 in
+- **BitLisp**: spec/CONDITIONS.md, Phase 2 in
   progress, plus the Phase 2 plan in
   [execution-plan.md](execution-plan.md).
 
@@ -112,7 +111,7 @@ a scriptPubKey rather than a parent, puzzle hash, and amount
 triple. The two birth
 asserts and `ASSERT_EPHEMERAL` compare against coin records that
 exist in Chia's coin-set model and have no counterpart in the
-VALIDATION.md transaction view, so porting any of them would first
+CONDITIONS.md transaction view, so porting any of them would first
 require widening that view, a structural decision and not a
 vocabulary entry. The ephemeral-coin gap specifically is already
 recorded among the known honest costs in section 7 of the
@@ -182,7 +181,7 @@ the family's recorded scoping.
 | Capability | Chia | BitLisp |
 | --- | --- | --- |
 | assigned no-op | `REMARK` 1, always true, arguments ignored | no entry. Consensus-carried bytes with no consensus meaning are a recorded non-affordance (the C2 rationale). No REMARK-specific decision is recorded. |
-| priced future opcode | `SOFTFORK` 90, first argument declares the cost, scaled by 10,000, no other semantics until a softfork assigns them | reserved tier 0x80 to 0xff, first argument declares the cost, floor of 500, no other semantics until assigned (VALIDATION.md rule 6) |
+| priced future opcode | `SOFTFORK` 90, first argument declares the cost, scaled by 10,000, no other semantics until a softfork assigns them | reserved tier 0x80 to 0xff, first argument declares the cost, floor of 500, no other semantics until assigned (CONDITIONS.md rule 6) |
 | unknown one-byte opcode | ignored, unenforced, zero cost | invalid (C4) |
 | unknown multi-byte opcode | ignored, unenforced, cost computed from the opcode value | invalid, a condition opcode is exactly one byte (C4) |
 
@@ -192,7 +191,8 @@ ignored tier plus a priced one, invalid by default everywhere else.
 
 ## Validation layers
 
-Chia has no document corresponding to VALIDATION.md because its
+Chia has no document corresponding to the validation rules of
+CONDITIONS.md because its
 validation problem is thinner: `CREATE_COIN` constructs the child coin
 authoritatively rather than claiming a pre-existing transaction
 output, so nothing like rule 1's assignment problem arises. The
