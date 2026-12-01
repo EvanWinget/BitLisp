@@ -64,7 +64,7 @@ def _defs(*declarations):
     return defs
 
 
-# The CONDITIONS.md section 2 table, transcribed row by row so a
+# The spec's condition vocabulary table, transcribed row by row so a
 # vocabulary change must be made here too, in the test_syntax
 # doc-table style.
 CONDITION_TABLE_ROWS = [
