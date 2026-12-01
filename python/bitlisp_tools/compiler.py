@@ -188,9 +188,7 @@ def constant_text(value):
     """The declaration spelling of a computed constant value: an
     atom is its own spelling, a pair re-reads as the same value
     only quoted."""
-    if is_pair(value):
-        return source_text((_QUOTE, value))
-    return source_text(value)
+    return source_text(_quote(value) if is_pair(value) else value)
 
 
 def source_text(tree):
@@ -822,10 +820,9 @@ def _compile(defs, params, body):
     definitions space, params None for a bare expression."""
     reachable = _reachable_names(defs, body)
     fn_names = [name for name in defs.functions if name in reachable]
-    has_tree = bool(fn_names)
     # The paths are read off the tree the bodies will be built
     # into, so the two cannot disagree about where a function sits.
-    fn_paths = dict(_leaf_paths(_build_tree(fn_names), _LEFT)) if has_tree else {}
+    fn_paths = dict(_leaf_paths(_build_tree(fn_names), _LEFT)) if fn_names else {}
     compilation = _Compilation(defs, fn_paths)
 
     main_bindings, ends = {}, []
@@ -849,7 +846,7 @@ def _compile(defs, params, body):
         if is_pair(compiled):
             table["functions"].setdefault(tree_hash(compiled).hex(), (name, fn_params))
 
-    if not has_tree:
+    if not fn_names:
         return main, table
     program = _proper_list(
         _APPLY,
@@ -1005,10 +1002,10 @@ def compile_program(source, include_paths=()):
             "program takes parameters, declarations, and one body",
             tree[0].offset,
         )
-    params = items[0]
+    params, *declarations, body = items
     _check_params(params)
     defs = Definitions()
-    for declaration, origin in _spliced(items[1:-1], include_paths):
+    for declaration, origin in _spliced(declarations, include_paths):
         try:
             defs.add(declaration)
         except CompileError as exc:
@@ -1018,7 +1015,7 @@ def compile_program(source, include_paths=()):
             if origin is None:
                 raise
             raise CompileError(f'in include "{origin}": {exc}') from None
-    return _compile(defs, params, items[-1])
+    return _compile(defs, params, body)
 
 
 def compile_expression(source, defs, include_paths=()):
