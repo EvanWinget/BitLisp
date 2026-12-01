@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "VALIDATION.md rule 2, with one rule 1 boundary case",
+ "spec": "CONDITIONS.md rule 2, with one rule 1 boundary case",
  "cases": [
   {
    "name": "mixed_plain_and_bitlisp_input",

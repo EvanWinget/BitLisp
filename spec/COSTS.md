@@ -207,7 +207,7 @@ cost on serialized witness bytes must be at least
 ## 10. Condition costs
 
 Condition costs accrue on the same per-input budget as evaluation
-cost, under the accounting and charge order of VALIDATION.md rule
+cost, under the accounting and charge order of CONDITIONS.md rule
 5. Every condition cost is a flat per-opcode constant.
 
 Every constant in this table is PROVISIONAL: the Phase 4
@@ -224,5 +224,5 @@ implementation.
 
 CREATE_OUTPUT_TAPROOT charges
 `CREATE_OUTPUT_COST + TAPROOT_TWEAK_COST = 2,650,000`. A reserved
-condition charges its declared cost (VALIDATION.md rule 6). There
+condition charges its declared cost (CONDITIONS.md rule 6). There
 is no per-spend constant.

@@ -1,8 +1,10 @@
 # Condition and validation record
 
 The rationale, reference provenance, and decision record for the
-condition layer (`spec/CONDITIONS.md`) and the validation layer
-(`spec/VALIDATION.md`). The specs state behavior only. This record says
+condition layer and its validation rules (`spec/CONDITIONS.md`,
+which since 2026-11-30 also holds what was `spec/VALIDATION.md`:
+decision by Evan, so that no condition's meaning is split across
+two documents). The spec states behavior only. This record says
 why, and what the evidence was. It is the Phase 2 counterpart of the
 VM record (`docs/vm-record.md`), with one structural difference: the
 VM record's divergence rows are each diff-tested against a consensus
@@ -450,9 +452,9 @@ Section 4 registers the rules that have no external reference at all.
     announcement kinds by reserving payload prefix bytes, a
     userspace convention consensus never sees, and that convention
     is not ported. Names, arguments, binding modes, and
-    multiplicity land with the VALIDATION.md rule 3 design.
+    multiplicity land with the CONDITIONS.md rule 3 design.
 11. **The validator spec is organized as validation stages.**
-    RATIFIED (decision by Evan, 2026-08-06). VALIDATION.md organizes
+    RATIFIED (decision by Evan, 2026-08-06). CONDITIONS.md organizes
     validation into stages of strictly increasing context:
     1. Stateless per-spend work: the VM run and condition
        well-formedness, cacheable forever.
@@ -472,7 +474,7 @@ Section 4 registers the rules that have no external reference at all.
     context-free and contextual validation. And it makes decision
     12 structural: a condition's stage assignment states exactly
     what context can invalidate it, so recombination-stability
-    classification is stage assignment. VALIDATION.md's rule
+    classification is stage assignment. CONDITIONS.md's rule
     numbering is unchanged. The stages are the spec's organizing
     frame, and the stage list names each rule's work.
     Amended 2026-08-07 (decision by Evan): the frame's noun is
@@ -611,7 +613,7 @@ Section 4 registers the rules that have no external reference at all.
       removed) and burden of proof before hostile review (the
       validator holds no clock at all, so a timestamp objection
       indicts deployed Bitcoin, not this layer). Validation stage 3
-      is deliberately empty in v0, and the VALIDATION.md
+      is deliberately empty in v0, and the CONDITIONS.md
       transaction view now states unconditional purity.
     - ASSERT_BEFORE, final decision: declined, closing the cell
       flagged in decision 9. Under the field shape the decline is
@@ -874,7 +876,8 @@ Section 4 registers the rules that have no external reference at all.
     2026-08-08). Five conditions asserting equality against the
     spending input's own prevout data, opcodes 0x30 to 0x33 and
     0x37, the first occupants of validation stage 2, enforcing
-    through rule 2's assert clause with no VALIDATION.md change.
+    through rule 2's assert clause with no change to the validation
+    rules.
     Design session held in chat after an oracle research pass
     (probe provenance in section 2). Sub-decisions:
     - Separate opcodes, not a specifier-mode encoding. A
@@ -1064,7 +1067,7 @@ Section 4 registers the rules that have no external reference at all.
     rejecting it with any violated rule's code. The corpus pins
     codes only for transactions violating a single rule, so
     check order never affects conformance, and the spec states
-    the freedom explicitly in the VALIDATION.md preamble.
+    the freedom explicitly in the CONDITIONS.md preamble.
     Complete enumeration was considered and declined on three
     grounds:
     - Fail-fast bounds the work an invalid transaction can

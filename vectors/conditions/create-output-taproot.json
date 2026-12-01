@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "conditions",
- "spec": "CONDITIONS.md section 2 CREATE_OUTPUT_TAPROOT",
+ "spec": "CONDITIONS.md section 6 CREATE_OUTPUT_TAPROOT",
  "cases": [
   {
    "name": "keypath_sentinel",

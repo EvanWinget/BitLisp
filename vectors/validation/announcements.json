@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "VALIDATION.md rule 3, announcements: existence asserts, shared reads, first-class namespacing",
+ "spec": "CONDITIONS.md rule 3, announcements: existence asserts, shared reads, first-class namespacing",
  "cases": [
   {
    "name": "announce_read_by_script",

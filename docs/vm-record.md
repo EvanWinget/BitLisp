@@ -169,7 +169,7 @@ marked open name the phase that owes the answer.
      condition vocabulary. It also follows this architecture's
      grain: verification already lives at the condition layer
      (the AGG_SIG family), and the rule for unknown condition
-     codes has to be written in VALIDATION.md either way, so the
+     codes has to be written in CONDITIONS.md either way, so the
      reserved answer adds no new mechanism. That rule is
      load-bearing for extensibility and is designed as such in
      Phase 2. A guard remains addable in a later leaf version if

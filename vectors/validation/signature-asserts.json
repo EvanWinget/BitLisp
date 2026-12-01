@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "VALIDATION.md rule 8, CONDITIONS.md signature asserts",
+ "spec": "CONDITIONS.md rule 8, the signature asserts",
  "cases": [
   {
    "name": "satisfied_my_txid",

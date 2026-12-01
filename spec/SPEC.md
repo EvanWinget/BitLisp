@@ -4,9 +4,8 @@ This document specifies how a BitLisp program is committed to on
 chain and how a spend supplies it: the taproot leaf version, the
 commitment scheme, the witness structure, and the validation
 pipeline that runs over them. Evaluator semantics live in
-[VM.md](VM.md), the condition vocabulary in
-[CONDITIONS.md](CONDITIONS.md), transaction condition validation in
-[VALIDATION.md](VALIDATION.md), and the cost model in
+[VM.md](VM.md), the condition vocabulary and its validation in
+[CONDITIONS.md](CONDITIONS.md), and the cost model in
 [COSTS.md](COSTS.md).
 
 ## 1. Overview
@@ -37,7 +36,7 @@ script-path spend:
                                           |                   |
                                           +---------+---------+
                                                     |
-                              VALIDATION.md over the whole transaction
+                              CONDITIONS.md over the whole transaction
 ```
 
 The key path of a BitLisp output is base consensus's key path,
@@ -80,7 +79,7 @@ A BitLisp leaf is an ordinary BIP341 leaf: a script tree holds any
 number of them in any arrangement BIP341 admits, beside leaves of
 other versions.
 
-A BitLisp spend's execution identity, the triple VALIDATION.md's
+A BitLisp spend's execution identity, the triple CONDITIONS.md's
 transaction view carries, is read from the control block `c` of
 `33 + 32m` bytes, `m` from 0 to 128 inclusive, as base consensus
 reads it:
@@ -130,7 +129,7 @@ validator hashes under has a digest whose first byte is `0x01` or
 A tag added to any companion document adds a row here.
 
 The three other digests the companion documents read, the txid and
-the outputs hash of VALIDATION.md's transaction view and the annex
+the outputs hash of CONDITIONS.md's transaction view and the annex
 hash of section 3.4, are Bitcoin's own untagged constructions. None
 enters a script tree, no rule compares any of them against a
 digest of the two kinds above, and each reaches a rule only as a
@@ -206,11 +205,11 @@ under explicitly.
 
 The spend evaluates `run(program, solution, budget)` under VM.md
 section 3. An error is a spend failure under the error's own name.
-The returned value is parsed as a condition list under CONDITIONS.md,
-and the conditions are costed against the remaining budget under
-VALIDATION.md rule 5. The input then enters the transaction view
-carrying its condition list and its execution identity, and
-VALIDATION.md's rules run over the assembled transaction.
+The returned value is parsed as a condition list under CONDITIONS.md
+section 1, and the conditions are costed against the remaining
+budget under its rule 5. The input then enters the transaction view
+carrying its condition list and its execution identity, and the
+rules of CONDITIONS.md run over the assembled transaction.
 
 Two programs are named. The atom `1` returns its solution, so its
 leaf accepts any condition list the spender supplies: the
@@ -252,8 +251,8 @@ the consensus fact is invalidity.
 | 3 | solution decode | `bad_encoding` |
 | 4 | evaluation under the budget | the VM.md section 5 taxonomy, `cost_exceeded` among them |
 | 5 | condition-list parsing and costing, then the annex rule of section 3.4 | the CONDITIONS.md parse errors, `cost_exceeded`, `unasserted_annex` |
-| 6 | transaction validation | the VALIDATION.md rule errors |
+| 6 | transaction validation | the CONDITIONS.md rule errors |
 
-Stages 1 to 3 precede VALIDATION.md's stage 1, stages 4 and 5 are
+Stages 1 to 3 precede CONDITIONS.md's stage 1, stages 4 and 5 are
 that stage, the stateless per-spend work, and stage 6 is its
 stages 2 to 5.

@@ -68,6 +68,9 @@ differs, each cites its divergence row.
 }
 ```
 
+`max_cost` is optional: it is the inclusive per-input budget of the
+parse, and a case without it parses under no budget.
+
 `expect` is either `{"parsed": [...]}` with one JSON object per parsed
 condition (`{"opcode", "script_pubkey", "amount"}` for CREATE_OUTPUT,
 `{"opcode", "internal_key", "merkle_root", "amount", "script_pubkey"}`
@@ -84,7 +87,7 @@ order, amounts as integers, all other fields hex: ANNOUNCE is
 `"announcer"`, ASSURE is `{"opcode", "assurer_commitment",
 "requirer", "message"}`, REQUIRE mirrors it with
 `"assurer"` and `"requirer_commitment"`. Every rejection rule in
-CONDITIONS.md section 1 and VALIDATION.md rule 6 has at least one case.
+CONDITIONS.md section 1 and rule 6 has at least one case.
 
 ## spend case shape
 
@@ -167,7 +170,7 @@ satisfy the model's base rules (value conservation, ranges, distinct
 outpoints): a case violating them is a malformed vector, not an
 invalid spend. The adversarial regression corpus opens with the
 duplicate-CREATE_OUTPUT theft case as vector #1 in
-`validation/create-output.json`, per VALIDATION.md rule 1.
+`validation/create-output.json`, per CONDITIONS.md rule 1.
 
 Run the corpus with `python3 tools/run_vectors.py`. A vector file whose
 suite has no runner yet fails loudly rather than being skipped.

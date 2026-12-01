@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "VALIDATION.md rules 1, 2, and 8 and the seal family over CONDITIONS.md entries CREATE_OUTPUT, ASSERT_MY_TAPTREE, ASSERT_MY_AMOUNT, ASSERT_MY_OUTPOINT, ASSERT_SIG_MY_OUTPOINT, and SEAL_OUTPUTS: the singleton lineage",
+ "spec": "CONDITIONS.md rules 1, 2, and 8 and the seal family over the entries CREATE_OUTPUT, ASSERT_MY_TAPTREE, ASSERT_MY_AMOUNT, ASSERT_MY_OUTPOINT, ASSERT_SIG_MY_OUTPOINT, and SEAL_OUTPUTS: the singleton lineage",
  "cases": [
   {
    "name": "first_spend_valid",

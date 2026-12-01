@@ -11,7 +11,7 @@
   divergence table, the oracle provenance, and the design decision
   record. Cited by CLAUDE.md ground rule 3.
 - [condition-record.md](condition-record.md): the Phase 2 counterpart
-  behind spec/CONDITIONS.md and spec/VALIDATION.md, the
+  behind spec/CONDITIONS.md, the
   divergence-from-Chia table, reference provenance, decision record,
   and the novel-layer register. Cited by CLAUDE.md ground rule 3.
 - [commitment-record.md](commitment-record.md): the record behind
