@@ -135,8 +135,8 @@ def _injective_assignment_exists(claims, slots):
     """Literal backtracking search for an injective claim-to-slot
     assignment, trying assignments one at a time. Deliberately naive
     and deliberately sharing no code or idea with the matcher's
-    counting: this is the other formulation of rule 1, implemented as
-    written."""
+    counting: output claims are satisfied exactly when such an
+    assignment exists, and this implements that definition as written."""
     if not claims:
         return True
     first, rest = claims[0], claims[1:]
@@ -149,10 +149,10 @@ def _injective_assignment_exists(claims, slots):
 
 @given(input_specs, output_lists)
 def test_counting_agrees_with_assignment_search(input_claims, outputs):
-    """Rule 1 states two formulations and calls them equivalent:
-    multiset containment (what the matcher computes) and the
-    existence of an injective assignment (what this search computes).
-    They must never disagree."""
+    """Output claims are satisfied when they are contained in the
+    output slots as a multiset (what the matcher computes), which is
+    the existence of an injective assignment of claims to slots (what
+    this search computes). The two must never disagree."""
     tx = build_tx(input_claims, outputs)
     assert is_valid(tx) == _injective_assignment_exists(
         all_claims(input_claims), list(outputs)
