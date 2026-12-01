@@ -331,10 +331,11 @@ marked open name the phase that owes the answer.
    spend, a recoverable liveness failure, rather than hand out
    unlimited execution, a soundness failure. Still open: whether the
    reference should also enforce the unsigned 64-bit budget bound the
-   hardened implementation will have (VM.md section 3.3 currently
-   records the bound without enforcing it). The bound interacts with
+   hardened implementation will have (VM.md section 3.3 records
+   the bound, the reference does not enforce it). The bound interacts with
    serialization: a budget below 10 * 2^34 makes a result atom too
-   long for the wire format unbuildable (VM.md section 2), and the
+   long for the wire format unbuildable (every freshly built result
+   atom charges 10 per byte), and the
    u64 bound alone does not. The Phase 4 weight mapping should record
    its maximum grantable budget against that threshold so the
    serializer's rejection of unrepresentable results is provably
@@ -349,8 +350,8 @@ marked open name the phase that owes the answer.
    ceiling. Two ways to close the row, to be decided with the Phase
    4 budget mapping. Either record the maximum grantable budget and
    the embedding's input-size bound and prove every cap unreachable,
-   making the row permanently dead the way VM.md section 2 argues
-   the wire cap dead, or mirror the caps fail-closed so the two
+   making the row permanently dead the way decision 5 argues the
+   wire cap dead, or mirror the caps fail-closed so the two
    implementations agree even in regimes no transaction can produce.
    Mirroring the deserializer's node budget is the strongest
    candidate since its trigger is input size, not cost, and the
