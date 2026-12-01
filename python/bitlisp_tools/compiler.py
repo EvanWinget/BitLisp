@@ -515,8 +515,7 @@ def _closed(main, ends):
 
 
 def _inline_error(name, message, offset=None):
-    """A CompileError already carrying its inline frame's name, so
-    outer frames pass it through."""
+    """A CompileError carrying its inline frame's name."""
     error = CompileError(f"in {name!r}: {message}", offset)
     error.inline_named = True
     return error
@@ -773,10 +772,8 @@ class _Compilation:
         try:
             result = self.expression(body, _bind_inline_params(params, compiled))
         except CompileError as exc:
-            # One wrap, at the innermost inline frame, so the error
-            # names the function whose declaring text the offset
-            # indexes, and every outer frame passes it through
-            # instead of stacking prefixes.
+            # The innermost inline frame names the error, because
+            # the offset indexes that function's declaring text.
             if exc.inline_named:
                 raise
             raise _inline_error(name, str(exc)) from None
