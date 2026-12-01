@@ -526,16 +526,14 @@ def _inline_error(name, message, offset=None):
     return error
 
 
-def _name_spelling(atom):
-    """The name an atom's bytes spell, or None when they spell no
-    single reader-accepted name."""
+def _printable_text(atom):
+    """The text an atom's bytes spell, or None when they are not
+    UTF-8 or spell nothing printable."""
     try:
         text = atom.decode()
     except UnicodeDecodeError:
         return None
-    if text and text.isprintable() and definable(text):
-        return text
-    return None
+    return text if text and text.isprintable() else None
 
 
 class _Compilation:
@@ -832,8 +830,8 @@ class _Compilation:
             # An authored string or hex atom in head position can
             # spell a name, so the error shows what a reader would
             # see in the hex.
-            text = _name_spelling(op)
-            if text is not None:
+            text = _printable_text(op)
+            if text is not None and definable(text):
                 label = f"{label}, which spells {text!r}"
             raise CompileError(f"unknown operator {label}")
         name = ATOM_TO_NAME[op]
@@ -896,20 +894,14 @@ def _include_name(form):
     components under an include directory, and a name that is
     absolute or climbs out of its directory is rejected, so the
     search path is the whole resolution story."""
-    items = _form_items(form, "include", 2)
-    atom = items[1]
+    atom = _form_items(form, "include", 2)[1]
     if isinstance(atom, Symbol):
         raise CompileError(
             f"include takes a quoted file name, got the bare name {atom.name!r}",
             atom.offset,
         )
-    if is_pair(atom):
-        raise CompileError("include takes a quoted file name")
-    try:
-        name = atom.decode()
-    except UnicodeDecodeError:
-        raise CompileError("include takes a quoted file name") from None
-    if not name or not name.isprintable():
+    name = None if is_pair(atom) else _printable_text(atom)
+    if name is None:
         raise CompileError("include takes a quoted file name")
     if os.path.isabs(name) or os.path.normpath(name).split(os.sep)[0] == os.pardir:
         raise CompileError(
@@ -976,12 +968,14 @@ def _spliced(declarations, include_paths, loaded=None):
     result = []
     if loaded is None:
         loaded = set()
-    chain = []
+    # The files being spliced, outermost first: each one's identity
+    # and the name that included it.
+    chain = {}
     stack = [(declaration, None) for declaration in reversed(declarations)]
     while stack:
         declaration, origin = stack.pop()
         if declaration is _INCLUDE_END:
-            chain.pop()
+            chain.popitem()
             continue
         if declaration_keyword(declaration) != "include":
             result.append((declaration, origin))
@@ -998,16 +992,13 @@ def _spliced(declarations, include_paths, loaded=None):
         except OSError as exc:
             raise CompileError(f'include file "{name}": {exc}') from None
         identity = (stat.st_dev, stat.st_ino)
-        if any(identity == seen for seen, _ in chain):
-            names = [seen_name for _, seen_name in chain]
-            names = names[
-                next(i for i, (seen, _) in enumerate(chain) if seen == identity) :
-            ]
+        if identity in chain:
+            names = list(chain.values())[list(chain).index(identity) :]
             raise CompileError("include cycle: " + " includes ".join([*names, name]))
         if identity in loaded:
             continue
         loaded.add(identity)
-        chain.append((identity, name))
+        chain[identity] = name
         stack.append((_INCLUDE_END, None))
         for item in reversed(_include_items(path, name)):
             stack.append((item, name))
