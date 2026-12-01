@@ -743,9 +743,7 @@ class _Compilation:
             # An inline call-by-name substitution: an arbitrary
             # expression meaningful only in the enclosing
             # environment, so each reference re-applies it against
-            # that environment rebuilt from the tail, keeping the
-            # inline contract: used twice evaluates twice, unused
-            # never evaluates.
+            # that environment rebuilt from the tail.
             environment = self._environment(int_to_atom(tail_path))
             return _proper_list(_APPLY, _quote(bound), environment)
         path = atom_to_int(bound)
@@ -764,10 +762,8 @@ class _Compilation:
         """The body compiled at the call site, parameter references
         replaced by the arguments' compiled expressions. Nothing
         enters the function tree: an inline call pays no apply and
-        no path lookup. The depth cap makes an inline calling
-        itself a compile error rather than a hang, and the size cap
-        does the same for expansions that multiply a tree per level
-        while nesting only a little."""
+        no path lookup. INLINE_DEPTH_LIMIT and INLINE_SIZE_LIMIT
+        make a runaway expansion a compile error."""
         name = head.name
         params, body, arity = self.defs.inlines[name]
         arguments = _call_arguments(head, tail, arity)
@@ -803,9 +799,8 @@ class _Compilation:
     def _call(self, head, tail, bindings):
         name = head.name
         arguments = _call_arguments(head, tail, self.defs.functions[name][2])
-        # The callee sees the caller's layout rebuilt: the function
-        # tree it received at path 2, consed onto the evaluated
-        # arguments as a proper list.
+        # The callee sees the caller's layout rebuilt around the
+        # evaluated arguments, a proper list.
         compiled = [self.expression(argument, bindings) for argument in arguments]
         environment = self._environment(_cons_onto(compiled, NIL))
         return _proper_list(_APPLY, int_to_atom(self.fn_paths[name]), environment)
@@ -997,8 +992,7 @@ def _spliced(declarations, include_paths, loaded=None):
 def included_declarations(form, include_paths, loaded=None):
     """The declaration and origin pairs one (include "file") form
     splices, nested includes resolved, for a caller that holds its
-    own namespace, the REPL's session declarations. Passing a
-    loaded set carries the load-once scope across calls."""
+    own namespace, the REPL's session declarations."""
     return _spliced([form], include_paths, loaded)
 
 
@@ -1115,11 +1109,9 @@ def load_symbols(data):
             or entry["name"] in CONDITION_CONSTANTS
         ):
             # The file is untrusted input and its names land in the
-            # debugger display, so a name must be a spelling the
-            # compiler accepts for a function, narrowed further to
-            # printable characters: definable alone would pass
-            # every control and format character the reader's
-            # four-character whitespace set does not claim, and a
+            # debugger display, so a name must be one the compiler
+            # accepts for a function and printable besides: definable
+            # alone passes control and format characters, and a
             # terminal obeys those.
             raise ValueError(f"malformed function name {entry['name']!r}")
         functions[key] = (entry["name"], _loaded_params(entry["params"]))
