@@ -156,6 +156,16 @@ class Symbol:
         return f"Symbol({self.name!r})"
 
 
+def _spine(node):
+    """A list's items and what ends it: nil for a proper list, the
+    dotted tail otherwise."""
+    items = []
+    while is_pair(node):
+        items.append(node[0])
+        node = node[1]
+    return items, node
+
+
 def _symbol_or_atom(token, offset):
     node = _known_token(token, offset)
     if node is not None:
@@ -278,12 +288,8 @@ def _check_params(tree):
             stack.append(current[0])
         elif current != NIL:
             raise CompileError("parameter must be a bare name")
-    count = 0
-    spine = tree
-    while is_pair(spine):
-        count += 1
-        spine = spine[1]
-    return (spine == NIL, count)
+    items, end = _spine(tree)
+    return (end == NIL, len(items))
 
 
 class Definitions:
@@ -363,12 +369,8 @@ class Definitions:
 
 def _form_items(form, keyword, count):
     """The exactly-count items of a special form, head included."""
-    items = []
-    node = form
-    while is_pair(node):
-        items.append(node[0])
-        node = node[1]
-    if node != NIL or len(items) != count:
+    items, end = _spine(form)
+    if end != NIL or len(items) != count:
         raise CompileError(
             f"{keyword} takes {count - 1} parts: {_FORM_SHAPES[keyword]}"
         )
@@ -438,15 +440,10 @@ def _bind_inline_params(params, arguments):
     the call-by-name contract: used twice evaluates twice, unused
     never evaluates."""
     bindings = {}
-    stack = []
-    spine = params
-    index = 0
-    while is_pair(spine):
-        stack.append((spine[0], arguments[index]))
-        index += 1
-        spine = spine[1]
-    if isinstance(spine, Symbol):
-        bindings[spine.name] = _cons_onto(arguments[index:], NIL)
+    spine, end = _spine(params)
+    if isinstance(end, Symbol):
+        bindings[end.name] = _cons_onto(arguments[len(spine) :], NIL)
+    stack = list(zip(spine, arguments, strict=False))
     while stack:
         tree, node = stack.pop()
         if isinstance(tree, Symbol):
@@ -519,12 +516,9 @@ def _build_tree(items):
 
 
 def _proper_items(node, what, offset_hint=None):
-    items = []
-    while is_pair(node):
-        items.append(node[0])
-        node = node[1]
-    if node != NIL:
-        offset = node.offset if isinstance(node, Symbol) else offset_hint
+    items, end = _spine(node)
+    if end != NIL:
+        offset = end.offset if isinstance(end, Symbol) else offset_hint
         raise CompileError(f"{what} takes a proper argument list", offset)
     return items
 
@@ -791,23 +785,22 @@ class _Compilation:
         items = _proper_items(tail, "let", head.offset)
         if len(items) != 2:
             raise CompileError("let takes bindings and a body", head.offset)
+        written, end = _spine(items[0])
         entries = []
-        node = items[0]
-        while is_pair(node):
+        for entry in written:
             # A bare name in entry position is the classic unnested
             # spelling (let (A 1) ...), so the error names the shape
             # instead of complaining about the argument list.
-            entry = _proper_items(node[0], "a let binding") if is_pair(node[0]) else []
-            if len(entry) != 2 or not isinstance(entry[0], Symbol):
-                symbol = first_symbol(node[0])
+            parts = _proper_items(entry, "a let binding") if is_pair(entry) else []
+            if len(parts) != 2 or not isinstance(parts[0], Symbol):
+                symbol = first_symbol(entry)
                 raise CompileError(
                     "a let binding takes a name and a value",
                     head.offset if symbol is None else symbol.offset,
                 )
-            entries.append(entry)
-            node = node[1]
-        if node != NIL:
-            offset = node.offset if isinstance(node, Symbol) else head.offset
+            entries.append(parts)
+        if end != NIL:
+            offset = end.offset if isinstance(end, Symbol) else head.offset
             raise CompileError("let takes a binding list", offset)
         if not entries:
             return self.expression(items[1], bindings)
@@ -1041,16 +1034,11 @@ def _include_items(path, name):
         forms = parse_source_many(text)
     except ParseError as exc:
         raise CompileError(f'in include "{name}": {exc}') from None
-    if len(forms) != 1 or not (is_pair(forms[0]) or forms[0] == NIL):
-        raise CompileError(f'include file "{name}" must hold one declaration list')
-    items = []
-    node = forms[0]
-    while is_pair(node):
-        items.append(node[0])
-        node = node[1]
-    if node != NIL:
-        raise CompileError(f'include file "{name}" must hold one declaration list')
-    return items
+    if len(forms) == 1:
+        items, end = _spine(forms[0])
+        if end == NIL:
+            return items
+    raise CompileError(f'include file "{name}" must hold one declaration list')
 
 
 # The splice stack's marker for a finished file, popping its chain
