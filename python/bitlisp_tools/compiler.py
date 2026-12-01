@@ -230,21 +230,41 @@ def source_text(tree):
     return "".join(pieces)
 
 
-def _symbols(tree):
-    """Every Symbol in a source tree, in the order written."""
+def _leaves(tree):
+    """Every name and atom of a source tree, in the order written."""
     stack = [tree]
     while stack:
         current = stack.pop()
-        if isinstance(current, Symbol):
-            yield current
-        elif is_pair(current):
+        if is_pair(current):
             stack.append(current[1])
             stack.append(current[0])
+        else:
+            yield current
+
+
+def _compose(parent, child):
+    """The path reaching child within the subtree parent reaches."""
+    return (child << (parent.bit_length() - 1)) | (
+        parent & ((1 << (parent.bit_length() - 1)) - 1)
+    )
+
+
+def _leaf_paths(tree, root):
+    """Every leaf of a tree paired with its environment path when
+    the tree sits at root, in the order written."""
+    stack = [(tree, root)]
+    while stack:
+        current, path = stack.pop()
+        if is_pair(current):
+            stack.append((current[1], _compose(path, _RIGHT)))
+            stack.append((current[0], _compose(path, _LEFT)))
+        else:
+            yield current, path
 
 
 def first_symbol(tree):
     """The first Symbol in a source tree, or None."""
-    return next(_symbols(tree), None)
+    return next((leaf for leaf in _leaves(tree) if isinstance(leaf, Symbol)), None)
 
 
 def _check_name(symbol, what):
@@ -263,18 +283,13 @@ def _check_params(tree):
     arguments, a dotted or bare-name tail takes at least the count
     before it, and the tail name binds the remaining argument list."""
     seen = set()
-    stack = [tree]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, Symbol):
-            name = _check_name(current, "parameter")
+    for leaf in _leaves(tree):
+        if isinstance(leaf, Symbol):
+            name = _check_name(leaf, "parameter")
             if name in seen:
-                raise CompileError(f"duplicate parameter {name!r}", current.offset)
+                raise CompileError(f"duplicate parameter {name!r}", leaf.offset)
             seen.add(name)
-        elif is_pair(current):
-            stack.append(current[1])
-            stack.append(current[0])
-        elif current != NIL:
+        elif leaf != NIL:
             raise CompileError("parameter must be a bare name")
     items, end = _spine(tree)
     return (end == NIL, len(items))
@@ -381,42 +396,25 @@ def declaration_keyword(tree):
     return None
 
 
-def _compose(parent, child):
-    """The path reaching child within the subtree parent reaches."""
-    return (child << (parent.bit_length() - 1)) | (
-        parent & ((1 << (parent.bit_length() - 1)) - 1)
-    )
-
-
 def _bind_params(tree, root):
     """The name-to-node map a parameter tree induces at root, each
     name bound to its environment path atom."""
-    bindings = {}
-    stack = [(tree, root)]
-    while stack:
-        current, path = stack.pop()
-        if isinstance(current, Symbol):
-            bindings[current.name] = int_to_atom(path)
-        elif is_pair(current):
-            stack.append((current[0], _compose(path, _LEFT)))
-            stack.append((current[1], _compose(path, _RIGHT)))
-    return bindings
+    return {
+        leaf.name: int_to_atom(path)
+        for leaf, path in _leaf_paths(tree, root)
+        if isinstance(leaf, Symbol)
+    }
 
 
 def _list_ends(tree, root):
     """The environment paths where a parameter tree's lists end, the
     nil closing each proper list at any depth, in the order the
     arguments are written. A dotted tail is a name, not an end."""
-    ends = []
-    stack = [(tree, root)]
-    while stack:
-        current, path = stack.pop()
-        if is_pair(current):
-            stack.append((current[1], _compose(path, _RIGHT)))
-            stack.append((current[0], _compose(path, _LEFT)))
-        elif not isinstance(current, Symbol):
-            ends.append(int_to_atom(path))
-    return ends
+    return [
+        int_to_atom(path)
+        for leaf, path in _leaf_paths(tree, root)
+        if not isinstance(leaf, Symbol)
+    ]
 
 
 def _bind_inline_params(params, arguments):
@@ -468,29 +466,13 @@ def _reachable_names(defs, body):
     names = set()
     pending = [body]
     while pending:
-        for symbol in _symbols(pending.pop()):
-            if symbol.name not in names:
-                names.add(symbol.name)
+        for leaf in _leaves(pending.pop()):
+            if isinstance(leaf, Symbol) and leaf.name not in names:
+                names.add(leaf.name)
                 for space in (defs.functions, defs.inlines):
-                    if symbol.name in space:
-                        pending.append(space[symbol.name][1])
+                    if leaf.name in space:
+                        pending.append(space[leaf.name][1])
     return names
-
-
-def _tree_paths(names, root):
-    """Each name's path when the list is built as a balanced tree at
-    root, the same split _build_tree makes."""
-    paths = {}
-    stack = [(names, root)]
-    while stack:
-        group, path = stack.pop()
-        if len(group) == 1:
-            paths[group[0]] = path
-        else:
-            half = len(group) // 2
-            stack.append((group[:half], _compose(path, _LEFT)))
-            stack.append((group[half:], _compose(path, _RIGHT)))
-    return paths
 
 
 def _build_tree(items):
@@ -920,7 +902,9 @@ def _compile(defs, params, body):
     reachable = _reachable_names(defs, body)
     fn_names = [name for name in defs.functions if name in reachable]
     has_tree = bool(fn_names)
-    fn_paths = _tree_paths(fn_names, _LEFT) if has_tree else {}
+    # The paths are read off the tree the bodies will be built
+    # into, so the two cannot disagree about where a function sits.
+    fn_paths = dict(_leaf_paths(_build_tree(fn_names), _LEFT)) if has_tree else {}
     compilation = _Compilation(defs, fn_paths)
 
     main_bindings, ends = {}, []
