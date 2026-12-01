@@ -619,20 +619,10 @@ class _Compilation:
 
     def _named_form(self, head, tail, bindings):
         name = head.name
-        if name == "if":
-            return self._if(head, tail, bindings)
         if name == "let":
             return self._let(head, tail, bindings)
-        if name == "list":
-            return self._list(head, tail, bindings)
-        if name == "list*":
-            return self._list_star(head, tail, bindings)
-        if name == "assert":
-            return self._assert(head, tail, bindings)
-        if name == "and":
-            return self._and(head, tail, bindings)
-        if name == "or":
-            return self._or(head, tail, bindings)
+        if name in _EXPRESSION_FORMS:
+            return self._parts_form(head, tail, bindings)
         if name == "program" or name in DECLARATION_KEYWORDS:
             raise CompileError(f"{name} form is not an expression", head.offset)
         if name in bindings:
@@ -645,60 +635,44 @@ class _Compilation:
             raise CompileError(f"{name!r} is a constant, not a function", head.offset)
         raise CompileError(f"unknown name {name!r}", head.offset)
 
-    def _if(self, head, tail, bindings):
-        items = _proper_items(tail, "if", head.offset)
-        if len(items) != 3:
+    def _parts_form(self, head, tail, bindings):
+        """if, list, list*, assert, and, or: the forms whose parts
+        are all expressions. The parts compile in the order written
+        and the form decides how they combine."""
+        name = head.name
+        items = _proper_items(tail, name, head.offset)
+        if name == "if" and len(items) != 3:
             raise CompileError("if takes a condition and two branches", head.offset)
-        condition, then_branch, else_branch = (
-            self.expression(item, bindings) for item in items
-        )
-        return _lazy_if(condition, then_branch, else_branch)
-
-    def _list(self, head, tail, bindings):
-        items = _proper_items(tail, "list", head.offset)
-        compiled = [self.expression(item, bindings) for item in items]
-        return _cons_onto(compiled, NIL)
-
-    def _list_star(self, head, tail, bindings):
-        # The last argument is the tail the others cons onto, so
-        # the built list ends in it instead of nil, and a lone
-        # tail compiles bare.
-        items = _proper_items(tail, "list*", head.offset)
-        if not items:
+        if name == "list*" and not items:
             raise CompileError("list* takes items and a final tail", head.offset)
-        compiled = [self.expression(item, bindings) for item in items]
-        return _cons_onto(compiled[:-1], compiled[-1])
-
-    def _assert(self, head, tail, bindings):
-        items = _proper_items(tail, "assert", head.offset)
-        if not items:
+        if name == "assert" and not items:
             raise CompileError("assert takes conditions and a final value", head.offset)
-        compiled = [self.expression(item, bindings) for item in items]
-        # A falsy condition selects the raise, so nothing after it
-        # evaluates and the spend fails there.
-        result = compiled[-1]
-        for condition in reversed(compiled[:-1]):
-            result = _lazy_if(condition, result, _RAISE_CALL)
-        return result
-
-    def _and(self, head, tail, bindings):
-        items = _proper_items(tail, "and", head.offset)
-        # The result is boolean, 1 or nil, never an operand's
-        # value, and the first falsy operand ends evaluation.
-        result = _TRUE
-        compiled = [self.expression(item, bindings) for item in items]
-        for condition in reversed(compiled):
-            result = _lazy_if(condition, result, NIL)
-        return result
-
-    def _or(self, head, tail, bindings):
-        items = _proper_items(tail, "or", head.offset)
-        # 1 at the first truthy operand, which ends evaluation, nil
-        # when every operand is falsy.
-        result = NIL
-        compiled = [self.expression(item, bindings) for item in items]
-        for condition in reversed(compiled):
-            result = _lazy_if(condition, _TRUE, result)
+        parts = [self.expression(item, bindings) for item in items]
+        if name == "if":
+            return _lazy_if(*parts)
+        if name == "list":
+            return _cons_onto(parts, NIL)
+        if name == "list*":
+            # The last part is the tail the others cons onto, so the
+            # built list ends in it instead of nil, and a lone tail
+            # compiles bare.
+            return _cons_onto(parts[:-1], parts[-1])
+        if name == "assert":
+            # A falsy condition selects the raise, so nothing after
+            # it evaluates and the spend fails there.
+            result = parts[-1]
+            for condition in reversed(parts[:-1]):
+                result = _lazy_if(condition, result, _RAISE_CALL)
+            return result
+        # and, or: the result is boolean, 1 or nil, never an
+        # operand's value. Evaluation ends at the first falsy
+        # operand of and, at the first truthy operand of or.
+        result = _TRUE if name == "and" else NIL
+        for condition in reversed(parts):
+            if name == "and":
+                result = _lazy_if(condition, result, NIL)
+            else:
+                result = _lazy_if(condition, _TRUE, result)
         return result
 
     def _let(self, head, tail, bindings):
