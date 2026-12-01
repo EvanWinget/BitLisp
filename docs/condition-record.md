@@ -37,7 +37,7 @@ Section 4 registers the rules that have no external reference at all.
 | C20 | the seal family | no equivalent: coin identity is content-derived from parent, program hash, and amount, so a spend's authorization is indifferent to which aggregate bundle carries it and bundles need no seal | SEAL and SEAL_OUTPUTS, asserts pinning the spending transaction's own txid and its BIP 341 outputs hash | A pure addition, not a divergence of shared semantics. Bitcoin output identity is positional: the txid commits to the whole transaction, so an intercepted covenant spend can be rebuilt around a grafted output with every condition still holding, the surplus-capture gap rule 7's acceptance vector pins. The seal is the consensus answer to the aggregation qualification in section 4.4 of the evaluation doc. Ratified 2026-08-09, decision 24. | `validation/seals.json` |
 | C21 | per-spend base cost | 450,000 (SPEND_COST) charged for each coin spend under the hard fork 2 pricing flag, before any condition's own cost | no per-spend constant, conditions alone charge | A Bitcoin input's fixed overhead, prevout fetch and per-input iteration, is work base consensus performs and prices in weight for every input of every transaction, so a cost-unit constant would charge it twice. Declined with a falsifier pre-registered: the Phase 4 measurement pass isolates per-spend overhead Chia-style, n spends of k conditions against nk conditions in fewer spends, and a measured non-byte-proportional overhead introduces the constant then, a tightening that is cheap before publication. Ratified 2026-08-09, decision 25. | `conditions/costs.json` totals contain no per-list constant |
 | C22 | signature-condition cost | 1,200,000 (AGG_SIG_COST) per occurrence in every regime, pricing one BLS pairing toward the bundle aggregate | 1,300,000 (CONDITION_SIG_ASSERT_COST), equal to the VM's SECP_VERIFY_COST, PROVISIONAL | Both layers of BitLisp price the same BIP340 verification, so the condition constant ties to the operator constant rather than to Chia's BLS figure: one Phase 4 measurement settles both, and a program can never buy the same verification cheaper in one layer than the other. Chia's magnitude corroborates the range, their pairing being work of the same order. Ratified 2026-08-09, decision 25. | `conditions/costs.json` signature cases |
-| C23 | execution-identity addressing | none: puzzle hash is both the coin's script commitment and the executing program, one field carries both meanings | the specifier table composes the executing leaf's tapleaf hash (bit 3) and the spending path's merkle root (bit 4) onto the prevout rows, commitment values 0 to 31, the mode packed as assurer times 32 plus requirer, both fields validator-filled from the control block. The pair itself is renamed ASSURE and REQUIRE (decision 27) | Taproot splits Chia's one identity into two, and the C9 mapping carried only the script commitment, so program-to-program trust had no faithful addressing field. Internal-key addressing declined as attacker-satisfiable (no possession proof in BIP341). Grafted-leaf and moved-root caveats recorded in decision 26 and in rule 3's author guidance. Ratified 2026-08-18, decision 26, landed 2026-08-20. | `validation/messages.json` identity cases, `conditions/messages.json` composed-mode cases |
+| C23 | execution-identity addressing | none: puzzle hash is both the coin's script commitment and the executing program, one field carries both meanings | the specifier table composes the executing leaf's tapleaf hash (bit 3) and the spending path's merkle root (bit 4) onto the prevout rows, commitment values 0 to 31, the mode packed as assurer times 32 plus requirer, both fields validator-filled from the control block. The pair itself is renamed ASSURE and REQUIRE (decision 27) | Taproot splits Chia's one identity into two, and the C9 mapping carried only the script commitment, so program-to-program trust had no faithful addressing field. Internal-key addressing declined as attacker-satisfiable (no possession proof in BIP341). Grafted-leaf and moved-root caveats recorded in decision 26. Ratified 2026-08-18, decision 26, landed 2026-08-20. | `validation/messages.json` identity cases, `conditions/messages.json` composed-mode cases |
 | C24 | the cheap identity assert | none: ASSERT_MY_PUZZLEHASH reads the one identity field, and no derive-versus-read split exists because a puzzle hash is a plain tree hash | ASSERT_MY_TAPTREE, a self assert over the control block's internal key and merkle root at the generic cost, the transaction view's identity widened to a triple. ASSERT_MY_TAPROOT, the derivation assert it subsumes, removed once the puzzle rework landed (decision 29) | Taproot's identity is a tweak preimage the control block reveals and base consensus authenticates, so the assert reads it at 200 where the derivation assert re-derives it at a point multiplication, the largest single cost in both landed puzzles. Internal key read by self asserts only: decision 26's attacker-satisfiable objection concerns a counterpart's key, not the spending input's own. Ratified 2026-08-22, decision 28. | `validation/self-asserts.json` taptree cases, `conditions/self-asserts.json` and `conditions/costs.json` taptree cases |
 | C25 | the annex assert | none: Chia has no annex | ASSERT_MY_ANNEX, a self assert over the BIP341 `sha_annex` digest of the spending input's annex at the generic cost, the annex admitted on a BitLisp spend only under it | Bitcoin's annex is a witness element no operator reads and no BitLisp signature digest commits to, so an ignored annex is third-party malleability on every spend, and a rejected one closes the upgrade path under this leaf version, since a soft fork cannot loosen. Admitting it only under a self assert commits the spender to it, keeps keyless paths safe by default, and leaves the door open. Ratified 2026-09-06, decision 30. | landed 2026-09-06 with the reference witness layer: `conditions/self-asserts.json` parses and rejections, `validation/self-asserts.json` both directions, `spend/programs.json` the annex through the witness |
 
@@ -266,7 +266,7 @@ Section 4 registers the rules that have no external reference at all.
      version, accepted deliberately.
    - Policy stance: reserved conditions are consensus-valid and
      policy-discouraged until assigned, the upgradable-NOP
-     precedent. The spec marks the policy note as non-consensus.
+     precedent.
 2. **CREATE_COIN shape.** RATIFIED (decisions by Evan, 2026-07-29).
    Script bytes not hash (C1), memos declined (C2), duplicates
    allowed as distinct claims (C3), empty script rejected as
@@ -474,7 +474,7 @@ Section 4 registers the rules that have no external reference at all.
     what context can invalidate it, so recombination-stability
     classification is stage assignment. VALIDATION.md's rule
     numbering is unchanged. The stages are the spec's organizing
-    frame, and each rule states its stage.
+    frame, and the stage list names each rule's work.
     Amended 2026-08-07 (decision by Evan): the frame's noun is
     stage, formerly wave. Stage is the word Bitcoin Core and
     chia_rs reviewers already use for staged validation, wave was
@@ -725,12 +725,12 @@ Section 4 registers the rules that have no external reference at all.
       deployed Chia, where an unreceived send likewise
       invalidates.
     - The binding-stability classification (decision 12's first
-      landing) is normative in rule 3. Content fields, amount and
+      landing) is recorded here. Content fields, amount and
       scriptPubKey, are knowable before a coin confirms and
       survive reassembly of an unconfirmed creator. Location
       fields, txid and outpoint, are neither. The recorded public
       recombination objection (bitcoin-dev, March 2022, evaluation
-      doc section 8.4) is thereby answered in the spec: the mode
+      doc section 8.4) is thereby answered: the mode
       menu exists so a program written in advance can bind to
       content, and the classification tells authors which modes
       are safe to bake into long-lived programs.
@@ -845,7 +845,7 @@ Section 4 registers the rules that have no external reference at all.
       equality asserts need no pairwise rule: each is checked and
       one is false. Revisit trigger: any future assert reading a
       fact the validator cannot see.
-    - The cost sentence says identity-independence and nothing
+    - The cost sentence said identity-independence and nothing
       stronger. A draft "no duplicate prices below a first
       occurrence" was cut because a count-based tier, still open
       for rule 5 at this decision's date, could legitimately
@@ -854,8 +854,8 @@ Section 4 registers the rules that have no external reference at all.
       accidentally excluded per-opcode counts, the natural form
       of rule 5's then-announced superlinear CREATE_OUTPUT
       pricing. Identity-independence alone is the anti-spam
-      property, and the spec states it as the sole pricing
-      constraint. (Closed by decision 25: rule 5 landed flat
+      property, and rule 5 states it: the amount charged is a
+      function of the condition alone. (Closed by decision 25: rule 5 landed flat
       per-opcode constants, no count tier and no schedule, so the
       preserved latitude went unused.)
     - Chia's mempool spend-dedup machinery (ELIGIBLE_FOR_DEDUP,
@@ -958,7 +958,7 @@ Section 4 registers the rules that have no external reference at all.
       decision 15's two-error precedent for the time asserts and
       chosen over Chia's per-condition codes.
     - The decision 12 stability classification extends to the
-      family by reusing rule 3's normative table: amount,
+      family with the same two classes: amount,
       scriptPubKey, and the taproot assert are content-committed
       and stable, txid and outpoint are location-committed and
       not. The recombination-stability entry decision 12 owes the
@@ -1140,7 +1140,7 @@ Section 4 registers the rules that have no external reference at all.
       menu retrofitted. Field substitutions follow decision 16's
       specifier table: parent id to creating txid, puzzle hash to
       spent scriptPubKey, coin id to outpoint, amount to amount.
-      Stability classes carry over from the rule 3 table:
+      Stability classes carry over from decision 16:
       scriptPubKey and amount bindings knowable at authoring
       time, txid and outpoint bindings existing only once the
       creating transaction is final, closing decision 12's
@@ -1171,9 +1171,8 @@ Section 4 registers the rules that have no external reference at all.
       all-or-nothing. Batch verification of n Schnorr signatures
       approaches half the cost of n serial checks, which is what
       consensus validity wants and a branching program cannot
-      use. Rule 8's guidance paragraph states the replay
-      property bluntly: RAW imports attestations, it does not
-      authorize spends.
+      use. The replay property, bluntly: RAW imports
+      attestations, it does not authorize spends.
     - Composition and the merge analysis. Every variant binds
       prevout facts or program-chosen bytes, all fixed before any
       transaction exists, so every signature survives
@@ -1208,8 +1207,8 @@ Section 4 registers the rules that have no external reference at all.
       composition guarantee's second scoping, and the decision
       21 amendment its adoption entails, lands with that unit.
       Two PRs, not one: neither unit is trivially small, and the
-      seal amends the guarantee paragraph that requires its own
-      recorded decision.
+      seal amends the guarantee paragraph, whose relaxation
+      decision 14 requires recording.
 
 24. **The seal family.** RATIFIED (decisions by Evan, 2026-08-09,
     designed in the seal chat session, scope pre-registered by
@@ -1492,8 +1491,7 @@ Section 4 registers the rules that have no external reference at all.
     repurposing an existing value: the uniform bit rule reads as
     one spec sentence, every deployed-Chia combination survives,
     and the re-encode is cheapest before anything ships. Two
-    caveats are stated in rule 3's author guidance and pinned by
-    vectors:
+    caveats are pinned by vectors:
     - **Grafted leaf.** A tapleaf hash identifies a program, not a
       coin: the same leaf grafted into any other tree, under any
       internal key, produces the same leaf hash, so a tapleaf-only

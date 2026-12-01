@@ -13,7 +13,7 @@ consensus-ready. The phased plan is in
 
 ## Reading the project
 
-Judging the proposal takes two directories, about 5,650 lines.
+Judging the proposal takes two directories, about 5,400 lines.
 Each specification document has the modules that implement it
 beside it, and they are meant to be read together, in this order:
 
@@ -22,7 +22,7 @@ beside it, and they are meant to be read together, in this order:
 | `spec/SPEC.md`, how a program is committed and spent | 309 | `commitment.py`, `spend.py` | 342 |
 | `spec/VM.md`, the evaluator and its operators | 498 | `machine.py`, `operators.py`, `serialize.py`, `sexp.py`, `secp256k1.py` | 1,115 |
 | `spec/CONDITIONS.md`, what a program may demand of its transaction | 390 | `conditions.py` | 911 |
-| `spec/VALIDATION.md`, how those demands are checked | 788 | `validation.py`, `tx.py` | 626 |
+| `spec/VALIDATION.md`, how those demands are checked | 554 | `validation.py`, `tx.py` | 626 |
 | `spec/COSTS.md`, the cost model | 401 | `costs.py` | 104 |
 
 The modules are in `python/bitlisp/`, with `errors.py` and the
