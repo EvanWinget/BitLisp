@@ -545,6 +545,10 @@ class _Compilation:
     def __init__(self, defs, fn_paths):
         self.defs = defs
         self.fn_paths = fn_paths
+        # Where arguments sit in every environment of this program:
+        # behind the function tree, path 3, or, in a program with no
+        # tree, as the whole environment, path 1.
+        self.args_root = _RIGHT if fn_paths else _TOP
         self.inline_depth = 0
         # The size memo maps node ids to structural sizes, and the
         # measured list keeps every memoized node alive so a
@@ -576,6 +580,14 @@ class _Compilation:
                 stack.append(current[0])
                 stack.append(current[1])
         return sizes[id(node)]
+
+    def _environment(self, arguments):
+        """The node that rebuilds an environment around an arguments
+        node: the function tree this code received at path 2 consed
+        in front, or the arguments alone in a program with no tree."""
+        if not self.fn_paths:
+            return arguments
+        return _proper_list(_CONS, int_to_atom(_LEFT), arguments)
 
     def expression(self, expr, bindings):
         if isinstance(expr, Symbol):
@@ -681,23 +693,9 @@ class _Compilation:
         one with the bound values consed in front of the arguments,
         so the function tree keeps its path and calls inside the
         body work unchanged. The cost is one apply plus one cons
-        per binding, the hand-written naming helper's price.
-
-        Every enclosing binding is re-rooted under the rebuilt
-        environment's tail. The rewrite leans on two invariants,
-        the first enforced below: with a function tree every
-        binding path descends the argument side, path 3, because
-        parameters never bind into the tree at path 2, and a
-        compiled expression that is a non-nil atom is always an
-        environment path, because value atoms quote themselves
-        into pairs. A quote-headed binding evaluates the same
-        under any environment and passes through unchanged. Any
-        other pair-valued binding, an inline call-by-name
-        substitution, is an arbitrary expression meaningful only
-        in the enclosing environment, so each reference re-applies
-        it against that environment rebuilt from the tail, keeping
-        the inline contract: used twice evaluates twice, unused
-        never evaluates."""
+        per binding, the hand-written naming helper's price. Every
+        enclosing binding is re-rooted under the rebuilt
+        environment's tail, where the enclosing arguments now sit."""
         items = _proper_items(tail, "let", head.offset)
         if len(items) != 2:
             raise CompileError("let takes bindings and a body", head.offset)
@@ -720,14 +718,12 @@ class _Compilation:
             raise CompileError("let takes a binding list", offset)
         if not entries:
             return self.expression(items[1], bindings)
-        has_tree = bool(self.fn_paths)
-        # With a tree the old arguments sit at path 3 of the old
-        # environment and the bound names root at path 3 of the new
-        # one. Bare, both are the whole environment, path 1.
-        root = _RIGHT if has_tree else _TOP
+        # Each bound name sits one rest step further along the new
+        # arguments than the last, and tail_path ends on the
+        # enclosing arguments behind them all.
         bound_paths = {}
         values = []
-        tail_path = root
+        tail_path = self.args_root
         for symbol, value in entries:
             name = _check_name(symbol, "binding")
             if name in bound_paths:
@@ -735,42 +731,47 @@ class _Compilation:
             values.append(self.expression(value, bindings))
             bound_paths[name] = int_to_atom(_compose(tail_path, _LEFT))
             tail_path = _compose(tail_path, _RIGHT)
-        rebound = {}
-        for name, bound in bindings.items():
-            if bound == NIL:
-                rebound[name] = bound
-            elif is_atom(bound):
-                path = atom_to_int(bound)
-                if has_tree:
-                    if path < _RIGHT or not path & 1:
-                        # The enforced invariant: a bare atom that
-                        # does not descend the argument side is not
-                        # a binding path, and rewriting it would
-                        # miscompile, so refuse loudly instead.
-                        raise AssertionError(
-                            f"binding path {path} is not under the arguments"
-                        )
-                    # Drop the leading rest step: the path continues
-                    # from the old arguments, which the tail reaches.
-                    path >>= 1
-                rebound[name] = int_to_atom(_compose(tail_path, path))
-            elif is_atom(bound[0]) and bound[0] == _QUOTE:
-                # A quoted node is environment independent.
-                rebound[name] = bound
-            else:
-                if has_tree:
-                    environment = _proper_list(
-                        _CONS, int_to_atom(_LEFT), int_to_atom(tail_path)
-                    )
-                else:
-                    environment = int_to_atom(tail_path)
-                rebound[name] = _proper_list(_APPLY, _quote(bound), environment)
-        rebound.update(bound_paths)
-        body = self.expression(items[1], rebound)
-        rest = _cons_onto(values, int_to_atom(root))
-        if has_tree:
-            rest = _proper_list(_CONS, int_to_atom(_LEFT), rest)
-        return _proper_list(_APPLY, _quote(body), rest)
+        inner = {
+            name: self._rerooted(bound, tail_path) for name, bound in bindings.items()
+        }
+        inner.update(bound_paths)
+        body = self.expression(items[1], inner)
+        arguments = _cons_onto(values, int_to_atom(self.args_root))
+        return _proper_list(_APPLY, _quote(body), self._environment(arguments))
+
+    def _rerooted(self, bound, tail_path):
+        """An enclosing binding as a let body must read it, the
+        enclosing arguments now sitting at tail_path. The rewrite
+        leans on two invariants, the first enforced below: with a
+        function tree every binding path descends the argument
+        side, path 3, because parameters never bind into the tree
+        at path 2, and a compiled expression that is a non-nil atom
+        is always an environment path, because value atoms quote
+        themselves into pairs."""
+        if bound == NIL or (is_pair(bound) and bound[0] == _QUOTE):
+            # Nil and quoted nodes evaluate the same under any
+            # environment.
+            return bound
+        if is_pair(bound):
+            # An inline call-by-name substitution: an arbitrary
+            # expression meaningful only in the enclosing
+            # environment, so each reference re-applies it against
+            # that environment rebuilt from the tail, keeping the
+            # inline contract: used twice evaluates twice, unused
+            # never evaluates.
+            environment = self._environment(int_to_atom(tail_path))
+            return _proper_list(_APPLY, _quote(bound), environment)
+        path = atom_to_int(bound)
+        if self.fn_paths:
+            if path < _RIGHT or not path & 1:
+                # A bare atom that does not descend the argument side
+                # is not a binding path, and rewriting it would
+                # miscompile, so refuse loudly instead.
+                raise AssertionError(f"binding path {path} is not under the arguments")
+            # Drop the leading rest step: the path continues from the
+            # enclosing arguments, which the tail reaches.
+            path >>= 1
+        return int_to_atom(_compose(tail_path, path))
 
     def _inline_call(self, head, tail, bindings):
         """The body compiled at the call site, parameter references
@@ -819,7 +820,7 @@ class _Compilation:
         # tree it received at path 2, consed onto the evaluated
         # arguments as a proper list.
         compiled = [self.expression(argument, bindings) for argument in arguments]
-        environment = _proper_list(_CONS, int_to_atom(_LEFT), _cons_onto(compiled, NIL))
+        environment = self._environment(_cons_onto(compiled, NIL))
         return _proper_list(_APPLY, int_to_atom(self.fn_paths[name]), environment)
 
     def _operator(self, op, tail, bindings):
@@ -854,9 +855,8 @@ def _compile(defs, params, body):
 
     main_bindings, ends = {}, []
     if params is not None:
-        root = _RIGHT if has_tree else _TOP
-        main_bindings = _bind_params(params, root)
-        ends = _list_ends(params, root)
+        main_bindings = _bind_params(params, compilation.args_root)
+        ends = _list_ends(params, compilation.args_root)
     main = _closed(compilation.expression(body, main_bindings), ends)
 
     table = {"functions": {}, "main_params": params}
