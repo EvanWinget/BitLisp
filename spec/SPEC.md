@@ -129,6 +129,14 @@ validator hashes under has a digest whose first byte is `0x01` or
 
 A tag added to any companion document adds a row here.
 
+The three other digests the companion documents read, the txid and
+the outputs hash of VALIDATION.md's transaction view and the annex
+hash of section 3.4, are Bitcoin's own untagged constructions. None
+enters a script tree, no rule compares any of them against a
+digest of the two kinds above, and each reaches a rule only as a
+value compared against a condition operand or bound as data into
+a tagged signature digest.
+
 ## 3. Witness structure
 
 ### 3.1 Elements
@@ -234,7 +242,8 @@ A BitLisp spend passes through six stages, in order. The first five
 are per-input work that reads the input's own witness and prevout,
 and run independently for every BitLisp input of a transaction. The
 sixth reads the assembled transaction. A failure at any stage
-invalidates the transaction.
+invalidates the transaction, and the error named is diagnostic:
+the consensus fact is invalidity.
 
 | stage | work | failure modes |
 | --- | --- | --- |
