@@ -1,30 +1,24 @@
 # BitLisp Conditions
 
-Status: normative and complete for v0. The vocabulary table
-carries each condition's arguments, cost line, and validation rule
-reference, and its entry the semantics.
-Costs are charged under the accounting and charge order of
-VALIDATION.md rule 5, with the constants in COSTS.md section 10.
+Status: normative and complete for v0: the condition list
+encoding, the transaction view, the claims-and-asserts principle,
+the validation stages, the vocabulary, and rules 1 through 8.
+Ground rule 4: this layer gets invariants and adversarial vectors
+before any feature work.
 
-A successful program evaluation yields a condition list. This document
-specifies the encoding of that list and the per-condition rules: each
-condition's arguments, their domains, and the claims, asserts,
-message records, or fee reserves it produces. Everything that combines conditions
-across inputs, checking them against the containing transaction, is
-specified in [VALIDATION.md](VALIDATION.md).
+A successful program evaluation yields a condition list. This
+document specifies the encoding of that list, what each condition
+demands (its arguments, their domains, and the claims, asserts,
+message records, or fee reserves it produces), and how the
+conditions of every input are checked against the containing
+Bitcoin transaction.
 
-Status: the transaction view, the claims-and-asserts principle,
-the validation stages, and rules 1 through 8 are normative. Ground
-rule 4: this layer gets invariants and adversarial vectors before
-any feature work.
+Target property: a reviewer who has read this document, with the
+constants of COSTS.md section 10, can predict the outcome of every
+vector in `vectors/conditions/` and `vectors/validation/`.
 
-This document specifies how a validated spend's condition list is checked
-against the containing Bitcoin transaction. The per-condition rules,
-each condition's arguments, their domains, and what it produces, are
-specified in [CONDITIONS.md](CONDITIONS.md).
-
-Target property: a reviewer who has read only this document can predict
-the outcome of every vector in `vectors/validation/`.
+Rules are numbered 1 to 8 in the order they landed. Each is stated
+where it applies, and its heading carries its number.
 
 Every rule names the error code its violation raises. A
 transaction that violates exactly one rule of the condition layer
@@ -40,7 +34,7 @@ violating more than one rule.
 A successful program evaluation yields a value that must satisfy every
 rule in this section. Any violation invalidates the spend with the
 error code named in parentheses. Every condition-layer error code is
-named in this document or in VALIDATION.md at the rule that raises it.
+named in this document at the rule that raises it.
 
 The result must be a proper nil-terminated list (`bad_condition_list`).
 Each element is one condition and must itself be a proper list with at
@@ -53,7 +47,7 @@ selects one of three tiers:
 | value | tier |
 | --- | --- |
 | `0x00` | invalid |
-| `0x01` to `0x7f`, listed in the vocabulary table (section 2) | assigned |
+| `0x01` to `0x7f`, listed in the vocabulary table (section 6) | assigned |
 | `0x01` to `0x7f`, not listed in the vocabulary table | invalid |
 | `0x80` to `0xff` | reserved |
 
@@ -74,7 +68,7 @@ mode, then the mode-dependent exact count, then each remaining
 argument in order.
 
 A reserved condition is accepted without enforcing any semantics,
-under the shape rules of VALIDATION.md rule 6.
+under the shape rules of rule 6 below.
 
 The vocabulary is laid out in family blocks. Codes inside a family
 block without a vocabulary entry are invalid, not reserved:
@@ -117,8 +111,8 @@ entry.
 ## 2. Transaction view
 
 Validation is a pure function of the transaction below. No other
-data influences any rule in this document. The time asserts of
-`spec/CONDITIONS.md` compare against the transaction's own
+data influences any rule in this document. The time asserts
+compare against the transaction's own
 locktime, sequence, and version fields, which base consensus
 enforces against the chain. No rule reads the chain.
 
@@ -182,8 +176,8 @@ script is simply an unmatched slot.
 
 A condition constrains the transaction through claims, asserts,
 message records, and fee reserves, and in no other way. Each
-vocabulary entry in `spec/CONDITIONS.md` states which of these it
-produces. An entry may produce none: rule 6's reserved conditions
+vocabulary entry (section 6) states which of these it produces.
+An entry may produce none: rule 6's reserved conditions
 constrain nothing. Every condition, whatever it produces, charges
 its cost against its input's budget under rule 5.
 
@@ -217,16 +211,16 @@ reads, records, or reserves against. An input that is not a
 BitLisp input, a fact no assert reads, and the content of an
 output slot no claim consumes are all unconstrained. When a
 reserve is present, rule 7 reads every input's and every slot's
-amount through the fee. When a seal condition of
-`spec/CONDITIONS.md` is present, its assert reads every
+amount through the fee. When a seal condition is present, its
+assert reads every
 non-witness byte of the transaction through the txid, or every
 output slot through the outputs hash. Rule 2 states this as the
 condition for validity.
 
 **Composition guarantee.** Let two transactions each be valid
 under this document, with no outpoint consumed in both, with no
-seal condition of `spec/CONDITIONS.md` in any input's condition
-list, and with locktime fields of the same type: both
+seal condition in any input's condition list, and with locktime
+fields of the same type: both
 height-typed or both time-typed. Their concatenation is the
 inputs of both followed by the outputs of both, carrying the
 greater of the two version fields and the greater of the two
@@ -246,7 +240,7 @@ binds future rules exactly as it binds the current ones.
 
 A transaction is valid under this document if and only if every
 condition of every BitLisp input is well-formed (the encoding
-rules of `spec/CONDITIONS.md` and rule 6, the stage 1 checks),
+rules of section 1 and rule 6, the stage 1 checks),
 every input's charges are covered by its budget (rule 5),
 every claim is assigned a satisfier, every assert holds, the
 message ledger of rule 3 balances, and the fee covers rule 7's
@@ -311,8 +305,8 @@ grants, extends, or shares a budget: budgets are per input, and no
 other input's spending affects them.
 
 Every charge is stage 1 work. The amount charged is a function of
-the condition alone: the value of the constant its cost line in
-`spec/CONDITIONS.md` names, stated in COSTS.md section 10, or, for
+the condition alone: the value of the constant its vocabulary row
+names, stated in COSTS.md section 10, or, for
 rule 6's reserved tier, the declared cost. There is no free tier
 and no count cap: the budget is the only bound on how many
 conditions an input carries.
@@ -323,7 +317,7 @@ condition k, proper or improper, is examined only after condition
 k parses and charges. For each condition, every check of the
 condition's own encoding precedes its charge: the condition's own
 list-shape check, the opcode tier check, then the argument count
-and argument checks, in the order `spec/CONDITIONS.md` fixes. The
+and argument checks, in the order section 1 fixes. The
 condition's whole cost then lands as one checked charge. The
 derivation entry CREATE_OUTPUT_TAPROOT runs
 its point derivation after the charge: its width checks are
@@ -380,7 +374,7 @@ from its name, and a violation is `bad_condition_arg`:
 | `scriptPubKey` | atom of 0 to 10,000 bytes. As CREATE_OUTPUT's claim content the empty atom is rejected |
 | `txid`, `annex_hash`, `outputs_hash`, and the specifier operands `tapleaf` and `merkleRoot` | atom of exactly 32 bytes |
 | `pubkey` | atom of exactly 32 bytes, an x-only public key |
-| `internal_key` | atom of exactly 32 bytes. CREATE_OUTPUT_TAPROOT's must also satisfy its point derivation, which runs after the condition's charge (VALIDATION.md rule 5). ASSERT_MY_TAPTREE's is not checked to lift to a curve point |
+| `internal_key` | atom of exactly 32 bytes. CREATE_OUTPUT_TAPROOT's must also satisfy its point derivation, which runs after the condition's charge (rule 5). ASSERT_MY_TAPTREE's is not checked to lift to a curve point |
 | `merkle_root` | atom of exactly 32 bytes, or for CREATE_OUTPUT_TAPROOT of exactly 0 or exactly 32 bytes |
 | `outpoint` | atom of exactly 36 bytes: the consumed outpoint's 32 txid bytes followed by its 32-bit index in little-endian byte order, the wire serialization |
 | `signature` | atom of exactly 64 bytes |
@@ -389,13 +383,12 @@ from its name, and a violation is `bad_condition_arg`:
 | `time` | minimally encoded integer, 500,000,000 <= time <= 4,294,967,295 |
 | `blocks`, `units` | minimally encoded integer, 0 to 65,535, `units` counting 512-second units |
 | `mode` | minimally encoded integer, 0 to 31 for ASSERT_ANNOUNCEMENT, a commitment value, and 0 to 1023 for ASSURE and REQUIRE |
-| `announcer...`, `requirer...`, `assurer...` | the specifier operands VALIDATION.md rule 3 states for a commitment value, in rule 3's order, each with the domain of its name: for `announcer...` the value is `mode`, for `requirer...` the requirer half of `mode`, for `assurer...` the assurer half |
+| `announcer...`, `requirer...`, `assurer...` | the specifier operands rule 3 states for a commitment value, in rule 3's order, each with the domain of its name: for `announcer...` the value is `mode`, for `requirer...` the requirer half of `mode`, for `assurer...` the assurer half |
 
-The cost column is the entry's cost line: a constant of COSTS.md
-section 10, charged once per occurrence under VALIDATION.md rule 5.
-The validation column names the VALIDATION.md rule the entry is
-checked under and its stage. An assert is checked under the assert
-clause of VALIDATION.md (claims and asserts, rule 2).
+The cost column names a constant of COSTS.md section 10, charged
+once per occurrence under rule 5. The validation column names the
+rule the entry is checked under and its stage (section 4). An
+assert is checked under the assert clause of section 3 and rule 2.
 
 ### Injective multiset output matching (rule 1)
 
@@ -422,10 +415,6 @@ other than equality.
 
 **Semantics.** Claims one output slot of the containing transaction
 whose content is exactly (`scriptPubKey`, `amount`). Asserts nothing.
-Claims are matched injectively across the whole transaction
-under VALIDATION.md rule 1: k conditions carrying identical content
-require k distinct output slots. Two identical CREATE_OUTPUT conditions
-from one input are two claims.
 
 The `amount` is part of the demanded content, not a debit from the
 spending input. Validation never tracks which input's value funds which
@@ -456,7 +445,7 @@ derived as follows:
 - `spk` is the 34 bytes `0x51 0x20` followed by the x coordinate of
   `Q` as 32 big-endian bytes.
 
-### Signature asserts (`0x10` to `0x17`)
+### Signature asserts (rule 8, `0x10` to `0x17`)
 
 The eight conditions of this family assert that a BIP340 Schnorr
 signature over secp256k1 accompanies the spend. Each carries three
@@ -511,21 +500,6 @@ Failure of verification is the error `unsatisfied_sig_assert`. A
 `pubkey` whose x coordinate lifts to no curve point fails
 verification with that error, as the `secp_verify` relation
 defines: it is not an operand shape defect.
-
-### Signature asserts (rule 8)
-
-Each condition of the signature assert family of
-`spec/CONDITIONS.md` is an assert whose fact is: the `signature`
-operand is a valid BIP340 Schnorr signature by the `pubkey`
-operand over the digest its row of that family's table defines.
-The digest reads the condition's operands and the carrying input's
-own prevout data, and nothing else. Violation is the error
-`unsatisfied_sig_assert`.
-
-These asserts follow rule 4's classification: every occurrence is
-checked individually, and identical occurrences within one input
-hold or fail together, because the fact reads only values every
-such occurrence shares.
 
 ### Time asserts (`0x20` to `0x23`)
 
@@ -623,13 +597,16 @@ and checked the result against the spent scriptPubKey.
 hash and admits an annex only under this assert
 (`unasserted_annex`).
 
-### Message scoping (rule 3)
+### Message scoping (rule 3, `0x40` to `0x43`)
 
-This rule defines the message ledger, the one structure in this
-document where two conditions satisfy each other, and the
-announcement facts that ASSERT_ANNOUNCEMENT reads. Everything in
-this rule is scoped to the containing transaction. No message or
-announcement exists outside it.
+The four conditions of this family coordinate the inputs of a
+single transaction. The addressed pair, ASSURE and REQUIRE,
+produces the records of the message ledger, the one structure in
+this document where two conditions satisfy each other. The
+broadcast pair, ANNOUNCE and ASSERT_ANNOUNCEMENT, creates and
+reads announcements, ordinary asserts over facts other inputs
+create. Everything in this rule is scoped to the containing
+transaction: no message or announcement exists outside it.
 
 **Participant specifiers.** A specifier identifies an input's
 prevout data and execution identity at a chosen precision. It is
@@ -683,7 +660,7 @@ assurer half, self specifier of that input at the requirer half,
 `message`). The assurer half of the ten-bit mode is its high five
 bits and the requirer half its low five bits, each a commitment
 value: the mode is the assurer's commitment value times 32 plus
-the requirer's.
+the requirer's. Neither condition claims or asserts anything.
 
 The message ledger balances if and only if the
 weights of every distinct record sum to zero, and a transaction
@@ -692,59 +669,20 @@ whose ledger does not balance is invalid, with the error
 checked as asserts, not through the ledger.
 
 **Announcements.** Each ANNOUNCE condition of an input creates the
-announcement (that input, `namespace`, `payload`). An
+announcement (that input, `namespace`, `payload`), and claims
+nothing, asserts nothing, and contributes no message record. An
 ASSERT_ANNOUNCEMENT condition asserts that some single input
 carries an ANNOUNCE condition whose `namespace` and `payload`
 equal the assert's operands byte-exact, and that the same input's
-self specifier at the assert's commitment value equals the
-argument specifier. This is an ordinary assert:
+self specifier at the assert's commitment value, its `mode`,
+equals the argument specifier built from `announcer...`. This is
+an ordinary assert:
 it reads a fact of the transaction view, consumes nothing, and any
 number of asserts may read the same announcement. An announcement
 no assert reads constrains nothing. Violation is the error
 `unsatisfied_announcement_assert`.
 
-### Message family (`0x40` to `0x43`)
-
-The four conditions of this family coordinate the inputs of a
-single transaction. The addressed pair produces the message
-records of VALIDATION.md rule 3, a demand that a matching
-counterpart condition exist in the same transaction. The broadcast
-pair produces and reads announcements, ordinary asserts over facts
-other inputs create. Nothing in this family outlives the
-transaction.
-
-### ANNOUNCE (`0x40`)
-
-**Semantics.** Claims nothing, asserts nothing, and contributes no
-message record. Creates the announcement (announcing input,
-`namespace`, `payload`) that ASSERT_ANNOUNCEMENT reads under
-VALIDATION.md rule 3. The announcing input is carried with its
-full prevout data, so an assert at any commitment value can match
-it. An announcement no assert reads constrains nothing.
-
-### ASSERT_ANNOUNCEMENT (`0x41`)
-
-**Semantics.** Claims nothing. Asserts that some input of the
-transaction carries an ANNOUNCE condition whose `namespace` and
-`payload` equal this condition's operands byte-exact, and whose
-self specifier at `mode` equals the argument specifier built
-from `announcer...`. Any number of asserts, from one input or
-many, may read the same announcement. Violation is
-`unsatisfied_announcement_assert`.
-
-### ASSURE (`0x42`)
-
-**Semantics.** Contributes weight +1 to its record in the message
-ledger of VALIDATION.md rule 3 (`unbalanced_message`). Claims
-nothing and asserts nothing.
-
-### REQUIRE (`0x43`)
-
-**Semantics.** Contributes weight -1 to its record in the message
-ledger of VALIDATION.md rule 3 (`unbalanced_message`). Claims
-nothing and asserts nothing.
-
-### The fee reserve (rule 7)
+### The fee reserve (rule 7, `0x50`)
 
 The transaction's **fee** is the sum of every input's amount
 minus the sum of every output slot's amount. Every input and
@@ -752,8 +690,9 @@ every slot contributes, BitLisp or not, claimed or not. The
 transaction view's preconditions make the fee well-defined and
 non-negative.
 
-Each RESERVE_FEE condition of a BitLisp input produces a **fee
-reserve** of its operand's value. The transaction is valid under
+Each RESERVE_FEE condition of a BitLisp input claims nothing,
+asserts nothing, and produces a **fee reserve** of `reserve`
+satoshis. The transaction is valid under
 this rule if and only if the fee is at least the sum of all fee
 reserves (`insufficient_fee`). The sum and the comparison are
 exact integer arithmetic: no width bounds them, and a sum no fee
@@ -761,19 +700,12 @@ can reach fails the comparison like any other. A transaction with
 no fee reserve satisfies this rule: the fee is at least the empty
 sum.
 
-### RESERVE_FEE (`0x50`)
-
-**Semantics.** Claims nothing, asserts nothing. Produces a fee
-reserve of `reserve` satoshis. The transaction's fee must be at
-least the sum of every fee reserve of every BitLisp input
-(VALIDATION.md rule 7, `insufficient_fee`).
-
 ### Seals (`0x60` and `0x61`)
 
 The two conditions of this family assert facts of the assembled
 spending transaction itself: SEAL its txid, SEAL_OUTPUTS its
-outputs hash, both quantities as the transaction view of
-VALIDATION.md derives them. The txid excludes witness data, and a
+outputs hash, both quantities as the transaction view (section 2)
+derives them. The txid excludes witness data, and a
 BitLisp input's program, solution, and seal operand all live in
 the witness, so the equality is well-defined and signatures added
 to satisfy the signature asserts never change what a seal reads.
