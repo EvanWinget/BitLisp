@@ -168,9 +168,7 @@ def _spine(node):
 
 def _symbol_or_atom(token, offset):
     node = _known_token(token, offset)
-    if node is not None:
-        return node
-    return Symbol(token, offset)
+    return Symbol(token, offset) if node is None else node
 
 
 def parse_source(text):
@@ -240,9 +238,7 @@ def first_symbol(tree):
     return next((leaf for leaf in _leaves(tree) if isinstance(leaf, Symbol)), None)
 
 
-def _check_name(symbol, what):
-    if not isinstance(symbol, Symbol):
-        raise CompileError(f"{what} name must be a bare name")
+def _check_name(symbol):
     if symbol.name in RESERVED_WORDS:
         raise CompileError(f"{symbol.name!r} is a reserved word", symbol.offset)
     if symbol.name in CONDITION_CONSTANTS:
@@ -258,7 +254,7 @@ def _check_params(tree):
     seen = set()
     for leaf in _leaves(tree):
         if isinstance(leaf, Symbol):
-            name = _check_name(leaf, "parameter")
+            name = _check_name(leaf)
             if name in seen:
                 raise CompileError(f"duplicate parameter {name!r}", leaf.offset)
             seen.add(name)
@@ -285,7 +281,9 @@ class Definitions:
         return name in self.functions or name in self.inlines or name in self.constants
 
     def _claim(self, symbol, taken):
-        name = _check_name(symbol, "definition")
+        if not isinstance(symbol, Symbol):
+            raise CompileError("definition name must be a bare name")
+        name = _check_name(symbol)
         if name in self or name in taken:
             raise CompileError(f"{name!r} is already defined", symbol.offset)
         return name
@@ -594,9 +592,7 @@ class _Compilation:
             # Atoms quote themselves. Nil is the one atom whose path
             # lookup already yields its own value, so it goes out
             # bare, one byte instead of two.
-            if expr == NIL:
-                return NIL
-            return _quote(expr)
+            return NIL if expr == NIL else _quote(expr)
         head, tail = expr
         if isinstance(head, Symbol):
             return self._named_form(head, tail, bindings)
@@ -723,7 +719,7 @@ class _Compilation:
         values = []
         tail_path = self.args_root
         for symbol, value in entries:
-            name = _check_name(symbol, "binding")
+            name = _check_name(symbol)
             if name in bound_paths:
                 raise CompileError(f"duplicate binding {name!r}", symbol.offset)
             values.append(self.expression(value, bindings))
@@ -1101,11 +1097,8 @@ def load_symbols(data):
     """The functions map of a bitlisp-sym-v0 object, validated
     closed: unknown keys, malformed hashes, and parameter text that
     is not a parameter tree are all rejected."""
-    if not isinstance(data, dict) or set(data) != {
-        "schema",
-        "functions",
-        "main_params",
-    }:
+    keys = {"schema", "functions", "main_params"}
+    if not isinstance(data, dict) or set(data) != keys:
         raise ValueError("symbol file must hold schema, functions, main_params")
     if data["schema"] != SYMBOLS_SCHEMA:
         raise ValueError(f"symbol file schema is not {SYMBOLS_SCHEMA}")
