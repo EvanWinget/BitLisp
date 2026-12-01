@@ -85,7 +85,8 @@ In practice this means:
    compiler) are recorded in the language docs and the execution
    plan's unit bullets.
 4. **The novel layer gets adversarial treatment first.** The validation rules
-   (`spec/VALIDATION.md`) have no external reference. They get
+   (the transaction view, stages, and numbered rules of
+   `spec/CONDITIONS.md`) have no external reference. They get
    property-based invariants and theft-bug regression vectors before any
    feature work builds on them.
 5. **Nothing in Phases 0 to 3 depends on the hardened-implementation
