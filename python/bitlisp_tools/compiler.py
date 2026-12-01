@@ -52,7 +52,7 @@ from bitlisp.operators import OPERATORS
 from bitlisp.sexp import NIL, atom_to_int, int_to_atom, is_atom, is_pair
 
 from .keywords import ATOM_TO_NAME
-from .printer import _atom_text
+from .printer import disassemble
 from .reader import ParseError, _known_token, _parse, definable, tokenize
 
 _QUOTE = b"\x01"
@@ -68,53 +68,13 @@ _ANY = b"\x21"
 # VM's path lookup numbers them.
 _TOP, _LEFT, _RIGHT = 1, 2, 3
 
-(
-    _PROGRAM,
-    _DEFUN,
-    _DEFUN_INLINE,
-    _DEFCONSTANT,
-    _INCLUDE,
-    _IF,
-    _LET,
-    _LIST,
-    _LIST_STAR,
-    _ASSERT,
-    _AND,
-    _OR,
-) = (
-    "program",
-    "defun",
-    "defun-inline",
-    "defconstant",
-    "include",
-    "if",
-    "let",
-    "list",
-    "list*",
-    "assert",
-    "and",
-    "or",
-)
-RESERVED_WORDS = frozenset(
-    {
-        _PROGRAM,
-        _DEFUN,
-        _DEFUN_INLINE,
-        _DEFCONSTANT,
-        _INCLUDE,
-        _IF,
-        _LET,
-        _LIST,
-        _LIST_STAR,
-        _ASSERT,
-        _AND,
-        _OR,
-    }
-)
-
 # The declaration heads a program form accepts, the one tuple the
 # REPL's line dispatch reads too, so the two surfaces cannot drift.
-DECLARATION_KEYWORDS = (_DEFUN, _DEFUN_INLINE, _DEFCONSTANT, _INCLUDE)
+DECLARATION_KEYWORDS = ("defun", "defun-inline", "defconstant", "include")
+# The expression forms whose parts are all expressions. let, the
+# one other expression form, binds names.
+_PARTS_FORMS = ("if", "list", "list*", "assert", "and", "or")
+RESERVED_WORDS = frozenset({"program", "let", *DECLARATION_KEYWORDS, *_PARTS_FORMS})
 
 # How deep inline calls may nest inside inline bodies before the
 # compiler rejects the program: recursion needs the function tree,
@@ -198,11 +158,19 @@ class Symbol:
         return f"Symbol({self.name!r})"
 
 
+def _spine(node):
+    """A list's items and what ends it: nil for a proper list, the
+    dotted tail otherwise."""
+    items = []
+    while is_pair(node):
+        items.append(node[0])
+        node = node[1]
+    return items, node
+
+
 def _symbol_or_atom(token, offset):
     node = _known_token(token, offset)
-    if node is not None:
-        return node
-    return Symbol(token, offset)
+    return Symbol(token, offset) if node is None else node
 
 
 def parse_source(text):
@@ -222,9 +190,7 @@ def constant_text(value):
     """The declaration spelling of a computed constant value: an
     atom is its own spelling, a pair re-reads as the same value
     only quoted."""
-    if is_pair(value):
-        return source_text((_QUOTE, value))
-    return source_text(value)
+    return source_text(_quote(value) if is_pair(value) else value)
 
 
 def source_text(tree):
@@ -232,68 +198,47 @@ def source_text(tree):
     written. A root atom is data, never operator position, so a
     constant whose bytes happen to be an opcode prints as its
     value, not as the operator's name."""
-    pieces = []
-    stack = [(0, tree, False)]
+    return disassemble(tree, spell=lambda symbol: symbol.name)
+
+
+def _leaves(tree):
+    """Every name and atom of a source tree, in the order written."""
+    stack = [tree]
     while stack:
-        kind, current, operator_position = stack.pop()
-        if kind == 1:
-            if isinstance(current, Symbol):
-                pieces.append(" . ")
-                pieces.append(current.name)
-                pieces.append(")")
-            elif current == NIL:
-                pieces.append(")")
-            elif is_atom(current):
-                pieces.append(" . ")
-                pieces.append(_atom_text(current, False))
-                pieces.append(")")
-            else:
-                pieces.append(" ")
-                stack.append((1, current[1], False))
-                stack.append((0, current[0], False))
-        elif isinstance(current, Symbol):
-            pieces.append(current.name)
-        elif is_atom(current):
-            pieces.append(_atom_text(current, operator_position))
+        current = stack.pop()
+        if is_pair(current):
+            stack.append(current[1])
+            stack.append(current[0])
         else:
-            pieces.append("(")
-            stack.append((1, current[1], False))
-            stack.append((0, current[0], True))
-    return "".join(pieces)
+            yield current
+
+
+def _compose(parent, child):
+    """The path reaching child within the subtree parent reaches."""
+    return (child << (parent.bit_length() - 1)) | (
+        parent & ((1 << (parent.bit_length() - 1)) - 1)
+    )
+
+
+def _leaf_paths(tree, root):
+    """Every leaf of a tree paired with its environment path when
+    the tree sits at root, in the order written."""
+    stack = [(tree, root)]
+    while stack:
+        current, path = stack.pop()
+        if is_pair(current):
+            stack.append((current[1], _compose(path, _RIGHT)))
+            stack.append((current[0], _compose(path, _LEFT)))
+        else:
+            yield current, path
 
 
 def first_symbol(tree):
     """The first Symbol in a source tree, or None."""
-    stack = [tree]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, Symbol):
-            return current
-        if is_pair(current):
-            stack.append(current[1])
-            stack.append(current[0])
-    return None
+    return next((leaf for leaf in _leaves(tree) if isinstance(leaf, Symbol)), None)
 
 
-def _symbol_names(tree):
-    """Every name a source tree mentions, quoted content included:
-    reachability stays conservative and the quote rule is enforced
-    where the content compiles."""
-    names = set()
-    stack = [tree]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, Symbol):
-            names.add(current.name)
-        elif is_pair(current):
-            stack.append(current[1])
-            stack.append(current[0])
-    return names
-
-
-def _check_name(symbol, what):
-    if not isinstance(symbol, Symbol):
-        raise CompileError(f"{what} name must be a bare name")
+def _check_name(symbol):
     if symbol.name in RESERVED_WORDS:
         raise CompileError(f"{symbol.name!r} is a reserved word", symbol.offset)
     if symbol.name in CONDITION_CONSTANTS:
@@ -307,25 +252,16 @@ def _check_params(tree):
     arguments, a dotted or bare-name tail takes at least the count
     before it, and the tail name binds the remaining argument list."""
     seen = set()
-    stack = [tree]
-    while stack:
-        current = stack.pop()
-        if isinstance(current, Symbol):
-            name = _check_name(current, "parameter")
+    for leaf in _leaves(tree):
+        if isinstance(leaf, Symbol):
+            name = _check_name(leaf)
             if name in seen:
-                raise CompileError(f"duplicate parameter {name!r}", current.offset)
+                raise CompileError(f"duplicate parameter {name!r}", leaf.offset)
             seen.add(name)
-        elif is_pair(current):
-            stack.append(current[1])
-            stack.append(current[0])
-        elif current != NIL:
+        elif leaf != NIL:
             raise CompileError("parameter must be a bare name")
-    count = 0
-    spine = tree
-    while is_pair(spine):
-        count += 1
-        spine = spine[1]
-    return (spine == NIL, count)
+    items, end = _spine(tree)
+    return (end == NIL, len(items))
 
 
 class Definitions:
@@ -345,7 +281,9 @@ class Definitions:
         return name in self.functions or name in self.inlines or name in self.constants
 
     def _claim(self, symbol, taken):
-        name = _check_name(symbol, "definition")
+        if not isinstance(symbol, Symbol):
+            raise CompileError("definition name must be a bare name")
+        name = _check_name(symbol)
         if name in self or name in taken:
             raise CompileError(f"{name!r} is already defined", symbol.offset)
         return name
@@ -355,11 +293,11 @@ class Definitions:
         include form is not a declaration: the caller splices its
         file's declarations and adds each of those."""
         keyword = declaration_keyword(form)
-        if keyword == _DEFUN:
+        if keyword == "defun":
             return self.add_defun(form, taken)
-        if keyword == _DEFUN_INLINE:
+        if keyword == "defun-inline":
             return self.add_defun_inline(form, taken)
-        if keyword == _DEFCONSTANT:
+        if keyword == "defconstant":
             return self.add_defconstant(form, taken)
         raise CompileError("expected defun, defun-inline, defconstant, or include")
 
@@ -374,13 +312,13 @@ class Definitions:
         """Adds one (defun name params body) source form. The body
         is stored as written and compiles when a program reaches it,
         so definitions may reference names that arrive later."""
-        return self._add_function(form, _DEFUN, self.functions, taken)
+        return self._add_function(form, "defun", self.functions, taken)
 
     def add_defun_inline(self, form, taken=frozenset()):
         """Adds one (defun-inline name params body) source form.
         The body is stored as written and splices at each call site
         a program reaches, never entering the function tree."""
-        return self._add_function(form, _DEFUN_INLINE, self.inlines, taken)
+        return self._add_function(form, "defun-inline", self.inlines, taken)
 
     def add_defconstant(self, form, taken=frozenset()):
         """Adds one (defconstant name value) source form. The value
@@ -388,7 +326,7 @@ class Definitions:
         the reference VM now, under CONSTANT_COST_BUDGET, so a
         constant holds computed data and sees only what is declared
         above it. Declaration order matters for constants alone."""
-        items = _form_items(form, _DEFCONSTANT, 3)
+        items = _form_items(form, "defconstant", 3)
         name = self._claim(items[1], taken)
         try:
             program, _ = _compile(self, None, items[2])
@@ -405,12 +343,8 @@ class Definitions:
 
 def _form_items(form, keyword, count):
     """The exactly-count items of a special form, head included."""
-    items = []
-    node = form
-    while is_pair(node):
-        items.append(node[0])
-        node = node[1]
-    if node != NIL or len(items) != count:
+    items, end = _spine(form)
+    if end != NIL or len(items) != count:
         raise CompileError(
             f"{keyword} takes {count - 1} parts: {_FORM_SHAPES[keyword]}"
         )
@@ -418,10 +352,10 @@ def _form_items(form, keyword, count):
 
 
 _FORM_SHAPES = {
-    _DEFUN: "(defun name params body)",
-    _DEFUN_INLINE: "(defun-inline name params body)",
-    _DEFCONSTANT: "(defconstant name value)",
-    _INCLUDE: '(include "file")',
+    "defun": "(defun name params body)",
+    "defun-inline": "(defun-inline name params body)",
+    "defconstant": "(defconstant name value)",
+    "include": '(include "file")',
 }
 
 
@@ -433,42 +367,25 @@ def declaration_keyword(tree):
     return None
 
 
-def _compose(parent, child):
-    """The path reaching child within the subtree parent reaches."""
-    return (child << (parent.bit_length() - 1)) | (
-        parent & ((1 << (parent.bit_length() - 1)) - 1)
-    )
-
-
 def _bind_params(tree, root):
     """The name-to-node map a parameter tree induces at root, each
     name bound to its environment path atom."""
-    bindings = {}
-    stack = [(tree, root)]
-    while stack:
-        current, path = stack.pop()
-        if isinstance(current, Symbol):
-            bindings[current.name] = int_to_atom(path)
-        elif is_pair(current):
-            stack.append((current[0], _compose(path, _LEFT)))
-            stack.append((current[1], _compose(path, _RIGHT)))
-    return bindings
+    return {
+        leaf.name: int_to_atom(path)
+        for leaf, path in _leaf_paths(tree, root)
+        if isinstance(leaf, Symbol)
+    }
 
 
 def _list_ends(tree, root):
     """The environment paths where a parameter tree's lists end, the
     nil closing each proper list at any depth, in the order the
     arguments are written. A dotted tail is a name, not an end."""
-    ends = []
-    stack = [(tree, root)]
-    while stack:
-        current, path = stack.pop()
-        if is_pair(current):
-            stack.append((current[1], _compose(path, _RIGHT)))
-            stack.append((current[0], _compose(path, _LEFT)))
-        elif not isinstance(current, Symbol):
-            ends.append(int_to_atom(path))
-    return ends
+    return [
+        int_to_atom(path)
+        for leaf, path in _leaf_paths(tree, root)
+        if not isinstance(leaf, Symbol)
+    ]
 
 
 def _bind_inline_params(params, arguments):
@@ -480,15 +397,10 @@ def _bind_inline_params(params, arguments):
     the call-by-name contract: used twice evaluates twice, unused
     never evaluates."""
     bindings = {}
-    stack = []
-    spine = params
-    index = 0
-    while is_pair(spine):
-        stack.append((spine[0], arguments[index]))
-        index += 1
-        spine = spine[1]
-    if isinstance(spine, Symbol):
-        bindings[spine.name] = _cons_onto(arguments[index:], NIL)
+    spine, end = _spine(params)
+    if isinstance(end, Symbol):
+        bindings[end.name] = _cons_onto(arguments[len(spine) :], NIL)
+    stack = list(zip(spine, arguments, strict=False))
     while stack:
         tree, node = stack.pop()
         if isinstance(tree, Symbol):
@@ -499,56 +411,39 @@ def _bind_inline_params(params, arguments):
     return bindings
 
 
-def _check_arity(name, arguments, arity, offset):
-    """The one arity check every call site shares, so wording and
-    behavior cannot drift apart."""
+def _call_arguments(head, tail, arity):
+    """A call's argument expressions, their count checked against
+    the callee's arity: the one check both kinds of call share, so
+    wording and behavior cannot drift apart."""
+    arguments = _proper_items(tail, head.name, head.offset)
     exact, count = arity
-    if exact and len(arguments) != count:
+    if len(arguments) < count or (exact and len(arguments) > count):
+        least = "" if exact else "at least "
         raise CompileError(
-            f"{name!r} takes {count} argument(s), got {len(arguments)}", offset
+            f"{head.name!r} takes {least}{count} argument(s), got {len(arguments)}",
+            head.offset,
         )
-    if not exact and len(arguments) < count:
-        raise CompileError(
-            f"{name!r} takes at least {count} argument(s), got {len(arguments)}",
-            offset,
-        )
+    return arguments
 
 
 def _reachable_names(defs, body):
-    """The functions a body can reach, conservatively: every
-    mentioned name counts, shadowing ignored, so the set can only
-    be too large, never too small. An inline body's mentions count
-    through the inline, because its splice will reference them. An
-    unreached body never compiles, so an error inside one surfaces
-    the first time a program reaches it."""
-    reachable = set()
-    walked_inlines = set()
-    pending = _symbol_names(body)
+    """Every name a body mentions, itself or through the function
+    and inline bodies those names lead to. The set is conservative:
+    quoted content and shadowed names count, so it can only be too
+    large, never too small. An inline body's mentions count because
+    its splice will reference them. An unreached body never
+    compiles, so an error inside one surfaces the first time a
+    program reaches it."""
+    names = set()
+    pending = [body]
     while pending:
-        name = pending.pop()
-        if name in defs.functions and name not in reachable:
-            reachable.add(name)
-            pending |= _symbol_names(defs.functions[name][1])
-        elif name in defs.inlines and name not in walked_inlines:
-            walked_inlines.add(name)
-            pending |= _symbol_names(defs.inlines[name][1])
-    return reachable
-
-
-def _tree_paths(names, root):
-    """Each name's path when the list is built as a balanced tree at
-    root, the same split _build_tree makes."""
-    paths = {}
-    stack = [(names, root)]
-    while stack:
-        group, path = stack.pop()
-        if len(group) == 1:
-            paths[group[0]] = path
-        else:
-            half = len(group) // 2
-            stack.append((group[:half], _compose(path, _LEFT)))
-            stack.append((group[half:], _compose(path, _RIGHT)))
-    return paths
+        for leaf in _leaves(pending.pop()):
+            if isinstance(leaf, Symbol) and leaf.name not in names:
+                names.add(leaf.name)
+                for space in (defs.functions, defs.inlines):
+                    if leaf.name in space:
+                        pending.append(space[leaf.name][1])
+    return names
 
 
 def _build_tree(items):
@@ -561,12 +456,9 @@ def _build_tree(items):
 
 
 def _proper_items(node, what, offset_hint=None):
-    items = []
-    while is_pair(node):
-        items.append(node[0])
-        node = node[1]
-    if node != NIL:
-        offset = node.offset if isinstance(node, Symbol) else offset_hint
+    items, end = _spine(node)
+    if end != NIL:
+        offset = end.offset if isinstance(end, Symbol) else offset_hint
         raise CompileError(f"{what} takes a proper argument list", offset)
     return items
 
@@ -625,23 +517,20 @@ def _closed(main, ends):
 
 
 def _inline_error(name, message, offset=None):
-    """A CompileError already carrying its inline frame's name, so
-    outer frames pass it through."""
+    """A CompileError carrying its inline frame's name."""
     error = CompileError(f"in {name!r}: {message}", offset)
     error.inline_named = True
     return error
 
 
-def _name_spelling(atom):
-    """The name an atom's bytes spell, or None when they spell no
-    single reader-accepted name."""
+def _printable_text(atom):
+    """The text an atom's bytes spell, or None when they are not
+    UTF-8 or spell nothing printable."""
     try:
         text = atom.decode()
     except UnicodeDecodeError:
         return None
-    if text and text.isprintable() and definable(text):
-        return text
-    return None
+    return text if text and text.isprintable() else None
 
 
 class _Compilation:
@@ -651,12 +540,15 @@ class _Compilation:
     def __init__(self, defs, fn_paths):
         self.defs = defs
         self.fn_paths = fn_paths
+        # Where arguments sit in every environment of this program:
+        # behind the function tree, path 3, or, in a program with no
+        # tree, as the whole environment, path 1.
+        self.args_root = _RIGHT if fn_paths else _TOP
         self.inline_depth = 0
-        # The size memo maps node ids to structural sizes, and the
-        # measured list keeps every memoized node alive so a
-        # recycled id can never alias a new node.
+        # The size memo maps a node's id to the node and its size.
+        # Holding the node keeps it alive, so a recycled id can
+        # never alias a new node.
         self.node_sizes = {}
-        self.measured_nodes = []
 
     def _node_size(self, node):
         """Structural node count of an emitted tree, memoized
@@ -665,23 +557,25 @@ class _Compilation:
         sizes = self.node_sizes
         stack = [node]
         while stack:
-            current = stack.pop()
-            key = id(current)
-            if key in sizes:
-                continue
-            if not is_pair(current):
-                sizes[key] = 1
-                self.measured_nodes.append(current)
-                continue
-            left_key, right_key = id(current[0]), id(current[1])
-            if left_key in sizes and right_key in sizes:
-                sizes[key] = 1 + sizes[left_key] + sizes[right_key]
-                self.measured_nodes.append(current)
+            # A node waits on the stack until its children are sized.
+            current = stack[-1]
+            children = current if is_pair(current) else ()
+            unsized = [child for child in children if id(child) not in sizes]
+            if unsized:
+                stack.extend(unsized)
             else:
-                stack.append(current)
-                stack.append(current[0])
-                stack.append(current[1])
-        return sizes[id(node)]
+                size = 1 + sum(sizes[id(child)][1] for child in children)
+                sizes[id(current)] = (current, size)
+                stack.pop()
+        return sizes[id(node)][1]
+
+    def _environment(self, arguments):
+        """The node that rebuilds an environment around an arguments
+        node: the function tree this code received at path 2 consed
+        in front, or the arguments alone in a program with no tree."""
+        if not self.fn_paths:
+            return arguments
+        return _proper_list(_CONS, int_to_atom(_LEFT), arguments)
 
     def expression(self, expr, bindings):
         if isinstance(expr, Symbol):
@@ -690,9 +584,7 @@ class _Compilation:
             # Atoms quote themselves. Nil is the one atom whose path
             # lookup already yields its own value, so it goes out
             # bare, one byte instead of two.
-            if expr == NIL:
-                return NIL
-            return _quote(expr)
+            return NIL if expr == NIL else _quote(expr)
         head, tail = expr
         if isinstance(head, Symbol):
             return self._named_form(head, tail, bindings)
@@ -725,21 +617,11 @@ class _Compilation:
 
     def _named_form(self, head, tail, bindings):
         name = head.name
-        if name == _IF:
-            return self._if(head, tail, bindings)
-        if name == _LET:
+        if name == "let":
             return self._let(head, tail, bindings)
-        if name == _LIST:
-            return self._list(head, tail, bindings)
-        if name == _LIST_STAR:
-            return self._list_star(head, tail, bindings)
-        if name == _ASSERT:
-            return self._assert(head, tail, bindings)
-        if name == _AND:
-            return self._and(head, tail, bindings)
-        if name == _OR:
-            return self._or(head, tail, bindings)
-        if name in (_PROGRAM, _DEFUN, _DEFUN_INLINE, _DEFCONSTANT, _INCLUDE):
+        if name in _PARTS_FORMS:
+            return self._parts_form(head, tail, bindings)
+        if name == "program" or name in DECLARATION_KEYWORDS:
             raise CompileError(f"{name} form is not an expression", head.offset)
         if name in bindings:
             raise CompileError(f"{name!r} is a parameter, not a function", head.offset)
@@ -751,61 +633,49 @@ class _Compilation:
             raise CompileError(f"{name!r} is a constant, not a function", head.offset)
         raise CompileError(f"unknown name {name!r}", head.offset)
 
-    def _if(self, head, tail, bindings):
-        items = _proper_items(tail, _IF, head.offset)
-        if len(items) != 3:
+    def _parts_form(self, head, tail, bindings):
+        """if, list, list*, assert, and, or: the forms whose parts
+        are all expressions. The parts compile in the order written
+        and the form decides how they combine."""
+        name = head.name
+        items = _proper_items(tail, name, head.offset)
+        if name == "if" and len(items) != 3:
             raise CompileError("if takes a condition and two branches", head.offset)
-        condition, then_branch, else_branch = (
-            self.expression(item, bindings) for item in items
-        )
-        return _lazy_if(condition, then_branch, else_branch)
-
-    def _list(self, head, tail, bindings):
-        items = _proper_items(tail, _LIST, head.offset)
-        compiled = [self.expression(item, bindings) for item in items]
-        return _cons_onto(compiled, NIL)
-
-    def _list_star(self, head, tail, bindings):
-        # The last argument is the tail the others cons onto, so
-        # the built list ends in it instead of nil, and a lone
-        # tail compiles bare.
-        items = _proper_items(tail, _LIST_STAR, head.offset)
-        if not items:
+        if name == "list*" and not items:
             raise CompileError("list* takes items and a final tail", head.offset)
-        compiled = [self.expression(item, bindings) for item in items]
-        return _cons_onto(compiled[:-1], compiled[-1])
-
-    def _assert(self, head, tail, bindings):
-        items = _proper_items(tail, _ASSERT, head.offset)
-        if not items:
+        if name == "assert" and not items:
             raise CompileError("assert takes conditions and a final value", head.offset)
-        compiled = [self.expression(item, bindings) for item in items]
-        # A falsy condition selects the raise, so nothing after it
-        # evaluates and the spend fails there.
-        result = compiled[-1]
-        for condition in reversed(compiled[:-1]):
-            result = _lazy_if(condition, result, _RAISE_CALL)
-        return result
-
-    def _and(self, head, tail, bindings):
-        items = _proper_items(tail, _AND, head.offset)
-        # The result is boolean, 1 or nil, never an operand's
-        # value, and the first falsy operand ends evaluation.
-        result = _TRUE
-        compiled = [self.expression(item, bindings) for item in items]
-        for condition in reversed(compiled):
-            result = _lazy_if(condition, result, NIL)
-        return result
-
-    def _or(self, head, tail, bindings):
-        items = _proper_items(tail, _OR, head.offset)
-        # 1 at the first truthy operand, which ends evaluation, nil
-        # when every operand is falsy.
-        result = NIL
-        compiled = [self.expression(item, bindings) for item in items]
-        for condition in reversed(compiled):
-            result = _lazy_if(condition, _TRUE, result)
-        return result
+        parts = [self.expression(item, bindings) for item in items]
+        if name == "if":
+            return _lazy_if(*parts)
+        if name == "list":
+            return _cons_onto(parts, NIL)
+        if name == "list*":
+            # The last part is the tail the others cons onto, so the
+            # built list ends in it instead of nil, and a lone tail
+            # compiles bare.
+            return _cons_onto(parts[:-1], parts[-1])
+        if name == "assert":
+            # A falsy condition selects the raise, so nothing after
+            # it evaluates and the spend fails there.
+            result = parts[-1]
+            for condition in reversed(parts[:-1]):
+                result = _lazy_if(condition, result, _RAISE_CALL)
+            return result
+        # and, or: the result is boolean, 1 or nil, never an
+        # operand's value. Evaluation ends at the first falsy
+        # operand of and, at the first truthy operand of or.
+        if name == "and":
+            result = _TRUE
+            for condition in reversed(parts):
+                result = _lazy_if(condition, result, NIL)
+            return result
+        if name == "or":
+            result = NIL
+            for condition in reversed(parts):
+                result = _lazy_if(condition, _TRUE, result)
+            return result
+        raise AssertionError(f"{name} is not a form of expression parts")
 
     def _let(self, head, tail, bindings):
         """The bound names become parameters of the body, applied
@@ -813,148 +683,120 @@ class _Compilation:
         one with the bound values consed in front of the arguments,
         so the function tree keeps its path and calls inside the
         body work unchanged. The cost is one apply plus one cons
-        per binding, the hand-written naming helper's price.
-
-        Every enclosing binding is re-rooted under the rebuilt
-        environment's tail. The rewrite leans on two invariants,
-        the first enforced below: with a function tree every
-        binding path descends the argument side, path 3, because
-        parameters never bind into the tree at path 2, and a
-        compiled expression that is a non-nil atom is always an
-        environment path, because value atoms quote themselves
-        into pairs. A quote-headed binding evaluates the same
-        under any environment and passes through unchanged. Any
-        other pair-valued binding, an inline call-by-name
-        substitution, is an arbitrary expression meaningful only
-        in the enclosing environment, so each reference re-applies
-        it against that environment rebuilt from the tail, keeping
-        the inline contract: used twice evaluates twice, unused
-        never evaluates."""
-        items = _proper_items(tail, _LET, head.offset)
+        per binding, the hand-written naming helper's price. Every
+        enclosing binding is re-rooted under the rebuilt
+        environment's tail, where the enclosing arguments now sit."""
+        items = _proper_items(tail, "let", head.offset)
         if len(items) != 2:
             raise CompileError("let takes bindings and a body", head.offset)
+        written, end = _spine(items[0])
         entries = []
-        node = items[0]
-        while is_pair(node):
+        for entry in written:
             # A bare name in entry position is the classic unnested
             # spelling (let (A 1) ...), so the error names the shape
             # instead of complaining about the argument list.
-            entry = _proper_items(node[0], "a let binding") if is_pair(node[0]) else []
-            if len(entry) != 2 or not isinstance(entry[0], Symbol):
-                symbol = first_symbol(node[0])
+            parts = _proper_items(entry, "a let binding") if is_pair(entry) else []
+            if len(parts) != 2 or not isinstance(parts[0], Symbol):
+                symbol = first_symbol(entry)
                 raise CompileError(
                     "a let binding takes a name and a value",
                     head.offset if symbol is None else symbol.offset,
                 )
-            entries.append(entry)
-            node = node[1]
-        if node != NIL:
-            offset = node.offset if isinstance(node, Symbol) else head.offset
+            entries.append(parts)
+        if end != NIL:
+            offset = end.offset if isinstance(end, Symbol) else head.offset
             raise CompileError("let takes a binding list", offset)
         if not entries:
             return self.expression(items[1], bindings)
-        has_tree = bool(self.fn_paths)
-        # With a tree the old arguments sit at path 3 of the old
-        # environment and the bound names root at path 3 of the new
-        # one. Bare, both are the whole environment, path 1.
-        root = _RIGHT if has_tree else _TOP
+        # Each bound name sits one rest step further along the new
+        # arguments than the last, and tail_path ends on the
+        # enclosing arguments behind them all.
         bound_paths = {}
         values = []
-        tail_path = root
+        tail_path = self.args_root
         for symbol, value in entries:
-            name = _check_name(symbol, "binding")
+            name = _check_name(symbol)
             if name in bound_paths:
                 raise CompileError(f"duplicate binding {name!r}", symbol.offset)
             values.append(self.expression(value, bindings))
             bound_paths[name] = int_to_atom(_compose(tail_path, _LEFT))
             tail_path = _compose(tail_path, _RIGHT)
-        rebound = {}
-        for name, bound in bindings.items():
-            if bound == NIL:
-                rebound[name] = bound
-            elif is_atom(bound):
-                path = atom_to_int(bound)
-                if has_tree:
-                    if path < _RIGHT or not path & 1:
-                        # The enforced invariant: a bare atom that
-                        # does not descend the argument side is not
-                        # a binding path, and rewriting it would
-                        # miscompile, so refuse loudly instead.
-                        raise AssertionError(
-                            f"binding path {path} is not under the arguments"
-                        )
-                    # Drop the leading rest step: the path continues
-                    # from the old arguments, which the tail reaches.
-                    path >>= 1
-                rebound[name] = int_to_atom(_compose(tail_path, path))
-            elif is_atom(bound[0]) and bound[0] == _QUOTE:
-                # A quoted node is environment independent.
-                rebound[name] = bound
-            else:
-                if has_tree:
-                    environment = _proper_list(
-                        _CONS, int_to_atom(_LEFT), int_to_atom(tail_path)
-                    )
-                else:
-                    environment = int_to_atom(tail_path)
-                rebound[name] = _proper_list(_APPLY, _quote(bound), environment)
-        rebound.update(bound_paths)
-        body = self.expression(items[1], rebound)
-        rest = _cons_onto(values, int_to_atom(root))
-        if has_tree:
-            rest = _proper_list(_CONS, int_to_atom(_LEFT), rest)
-        return _proper_list(_APPLY, _quote(body), rest)
+        inner = {
+            name: self._rerooted(bound, tail_path) for name, bound in bindings.items()
+        }
+        inner.update(bound_paths)
+        body = self.expression(items[1], inner)
+        arguments = _cons_onto(values, int_to_atom(self.args_root))
+        return _proper_list(_APPLY, _quote(body), self._environment(arguments))
+
+    def _rerooted(self, bound, tail_path):
+        """An enclosing binding as a let body must read it, the
+        enclosing arguments now sitting at tail_path. The rewrite
+        leans on two invariants, the first enforced below: with a
+        function tree every binding path descends the argument
+        side, path 3, because parameters never bind into the tree
+        at path 2, and a compiled expression that is a non-nil atom
+        is always an environment path, because value atoms quote
+        themselves into pairs."""
+        if bound == NIL or (is_pair(bound) and bound[0] == _QUOTE):
+            # Nil and quoted nodes evaluate the same under any
+            # environment.
+            return bound
+        if is_pair(bound):
+            # An inline call-by-name substitution: an arbitrary
+            # expression meaningful only in the enclosing
+            # environment, so each reference re-applies it against
+            # that environment rebuilt from the tail.
+            environment = self._environment(int_to_atom(tail_path))
+            return _proper_list(_APPLY, _quote(bound), environment)
+        path = atom_to_int(bound)
+        if self.fn_paths:
+            if path < _RIGHT or not path & 1:
+                # A bare atom that does not descend the argument side
+                # is not a binding path, and rewriting it would
+                # miscompile, so refuse loudly instead.
+                raise AssertionError(f"binding path {path} is not under the arguments")
+            # Drop the leading rest step: the path continues from the
+            # enclosing arguments, which the tail reaches.
+            path >>= 1
+        return int_to_atom(_compose(tail_path, path))
 
     def _inline_call(self, head, tail, bindings):
         """The body compiled at the call site, parameter references
         replaced by the arguments' compiled expressions. Nothing
         enters the function tree: an inline call pays no apply and
-        no path lookup. The depth cap makes an inline calling
-        itself a compile error rather than a hang, and the size cap
-        does the same for expansions that multiply a tree per level
-        while nesting only a little."""
+        no path lookup. INLINE_DEPTH_LIMIT and INLINE_SIZE_LIMIT
+        make a runaway expansion a compile error."""
         name = head.name
-        arguments = _proper_items(tail, name, head.offset)
-        _check_arity(name, arguments, self.defs.inlines[name][2], head.offset)
-        params, body, _ = self.defs.inlines[name]
+        params, body, arity = self.defs.inlines[name]
+        arguments = _call_arguments(head, tail, arity)
         compiled = [self.expression(argument, bindings) for argument in arguments]
+        if self.inline_depth >= INLINE_DEPTH_LIMIT:
+            message = f"inline expansion exceeds {INLINE_DEPTH_LIMIT} levels"
+            raise _inline_error(name, message, head.offset)
         self.inline_depth += 1
         try:
-            if self.inline_depth > INLINE_DEPTH_LIMIT:
-                raise _inline_error(
-                    name,
-                    f"inline expansion exceeds {INLINE_DEPTH_LIMIT} levels",
-                    head.offset,
-                )
-            try:
-                result = self.expression(body, _bind_inline_params(params, compiled))
-            except CompileError as exc:
-                # One wrap, at the innermost inline frame, so the
-                # error names the function whose declaring text the
-                # offset indexes, and every outer frame passes it
-                # through instead of stacking prefixes.
-                if exc.inline_named:
-                    raise
-                raise _inline_error(name, str(exc)) from None
-            if self._node_size(result) > INLINE_SIZE_LIMIT:
-                raise _inline_error(
-                    name,
-                    f"inline expansion exceeds {INLINE_SIZE_LIMIT} nodes",
-                    head.offset,
-                )
-            return result
+            result = self.expression(body, _bind_inline_params(params, compiled))
+        except CompileError as exc:
+            # The innermost inline frame names the error, because
+            # the offset indexes that function's declaring text.
+            if exc.inline_named:
+                raise
+            raise _inline_error(name, str(exc)) from None
         finally:
             self.inline_depth -= 1
+        if self._node_size(result) > INLINE_SIZE_LIMIT:
+            message = f"inline expansion exceeds {INLINE_SIZE_LIMIT} nodes"
+            raise _inline_error(name, message, head.offset)
+        return result
 
     def _call(self, head, tail, bindings):
         name = head.name
-        arguments = _proper_items(tail, name, head.offset)
-        _check_arity(name, arguments, self.defs.functions[name][2], head.offset)
-        # The callee sees the caller's layout rebuilt: the function
-        # tree it received at path 2, consed onto the evaluated
-        # arguments as a proper list.
+        arguments = _call_arguments(head, tail, self.defs.functions[name][2])
+        # The callee sees the caller's layout rebuilt around the
+        # evaluated arguments, a proper list.
         compiled = [self.expression(argument, bindings) for argument in arguments]
-        environment = _proper_list(_CONS, int_to_atom(_LEFT), _cons_onto(compiled, NIL))
+        environment = self._environment(_cons_onto(compiled, NIL))
         return _proper_list(_APPLY, int_to_atom(self.fn_paths[name]), environment)
 
     def _operator(self, op, tail, bindings):
@@ -966,8 +808,8 @@ class _Compilation:
             # An authored string or hex atom in head position can
             # spell a name, so the error shows what a reader would
             # see in the hex.
-            text = _name_spelling(op)
-            if text is not None:
+            text = _printable_text(op)
+            if text is not None and definable(text):
                 label = f"{label}, which spells {text!r}"
             raise CompileError(f"unknown operator {label}")
         name = ATOM_TO_NAME[op]
@@ -981,15 +823,15 @@ def _compile(defs, params, body):
     definitions space, params None for a bare expression."""
     reachable = _reachable_names(defs, body)
     fn_names = [name for name in defs.functions if name in reachable]
-    has_tree = bool(fn_names)
-    fn_paths = _tree_paths(fn_names, _LEFT) if has_tree else {}
+    # The paths are read off the tree the bodies will be built
+    # into, so the two cannot disagree about where a function sits.
+    fn_paths = dict(_leaf_paths(_build_tree(fn_names), _LEFT)) if fn_names else {}
     compilation = _Compilation(defs, fn_paths)
 
     main_bindings, ends = {}, []
     if params is not None:
-        root = _RIGHT if has_tree else _TOP
-        main_bindings = _bind_params(params, root)
-        ends = _list_ends(params, root)
+        main_bindings = _bind_params(params, compilation.args_root)
+        ends = _list_ends(params, compilation.args_root)
     main = _closed(compilation.expression(body, main_bindings), ends)
 
     table = {"functions": {}, "main_params": params}
@@ -1007,7 +849,7 @@ def _compile(defs, params, body):
         if is_pair(compiled):
             table["functions"].setdefault(tree_hash(compiled).hex(), (name, fn_params))
 
-    if not has_tree:
+    if not fn_names:
         return main, table
     program = _proper_list(
         _APPLY,
@@ -1019,7 +861,7 @@ def _compile(defs, params, body):
 
 def program_form(tree):
     """True when a source tree is a (program ...) form."""
-    return is_pair(tree) and isinstance(tree[0], Symbol) and tree[0].name == _PROGRAM
+    return is_pair(tree) and isinstance(tree[0], Symbol) and tree[0].name == "program"
 
 
 def _include_name(form):
@@ -1029,20 +871,14 @@ def _include_name(form):
     components under an include directory, and a name that is
     absolute or climbs out of its directory is rejected, so the
     search path is the whole resolution story."""
-    items = _form_items(form, _INCLUDE, 2)
-    atom = items[1]
+    atom = _form_items(form, "include", 2)[1]
     if isinstance(atom, Symbol):
         raise CompileError(
             f"include takes a quoted file name, got the bare name {atom.name!r}",
             atom.offset,
         )
-    if is_pair(atom):
-        raise CompileError("include takes a quoted file name")
-    try:
-        name = atom.decode()
-    except UnicodeDecodeError:
-        raise CompileError("include takes a quoted file name") from None
-    if not name or not name.isprintable():
+    name = None if is_pair(atom) else _printable_text(atom)
+    if name is None:
         raise CompileError("include takes a quoted file name")
     if os.path.isabs(name) or os.path.normpath(name).split(os.sep)[0] == os.pardir:
         raise CompileError(
@@ -1083,16 +919,11 @@ def _include_items(path, name):
         forms = parse_source_many(text)
     except ParseError as exc:
         raise CompileError(f'in include "{name}": {exc}') from None
-    if len(forms) != 1 or not (is_pair(forms[0]) or forms[0] == NIL):
-        raise CompileError(f'include file "{name}" must hold one declaration list')
-    items = []
-    node = forms[0]
-    while is_pair(node):
-        items.append(node[0])
-        node = node[1]
-    if node != NIL:
-        raise CompileError(f'include file "{name}" must hold one declaration list')
-    return items
+    if len(forms) == 1:
+        items, end = _spine(forms[0])
+        if end == NIL:
+            return items
+    raise CompileError(f'include file "{name}" must hold one declaration list')
 
 
 # The splice stack's marker for a finished file, popping its chain
@@ -1114,14 +945,16 @@ def _spliced(declarations, include_paths, loaded=None):
     result = []
     if loaded is None:
         loaded = set()
-    chain = []
+    # The files being spliced, outermost first: each one's identity
+    # and the name it was included under.
+    chain = {}
     stack = [(declaration, None) for declaration in reversed(declarations)]
     while stack:
         declaration, origin = stack.pop()
         if declaration is _INCLUDE_END:
-            chain.pop()
+            chain.popitem()
             continue
-        if declaration_keyword(declaration) != _INCLUDE:
+        if declaration_keyword(declaration) != "include":
             result.append((declaration, origin))
             continue
         try:
@@ -1136,16 +969,13 @@ def _spliced(declarations, include_paths, loaded=None):
         except OSError as exc:
             raise CompileError(f'include file "{name}": {exc}') from None
         identity = (stat.st_dev, stat.st_ino)
-        if any(identity == seen for seen, _ in chain):
-            names = [seen_name for _, seen_name in chain]
-            names = names[
-                next(i for i, (seen, _) in enumerate(chain) if seen == identity) :
-            ]
+        if identity in chain:
+            names = list(chain.values())[list(chain).index(identity) :]
             raise CompileError("include cycle: " + " includes ".join([*names, name]))
         if identity in loaded:
             continue
         loaded.add(identity)
-        chain.append((identity, name))
+        chain[identity] = name
         stack.append((_INCLUDE_END, None))
         for item in reversed(_include_items(path, name)):
             stack.append((item, name))
@@ -1155,8 +985,7 @@ def _spliced(declarations, include_paths, loaded=None):
 def included_declarations(form, include_paths, loaded=None):
     """The declaration and origin pairs one (include "file") form
     splices, nested includes resolved, for a caller that holds its
-    own namespace, the REPL's session declarations. Passing a
-    loaded set carries the load-once scope across calls."""
+    own namespace, the REPL's session declarations."""
     return _spliced([form], include_paths, loaded)
 
 
@@ -1170,16 +999,16 @@ def compile_program(source, include_paths=()):
     tree = parse_source(source) if isinstance(source, str) else source
     if not program_form(tree):
         raise CompileError("input must be a (program ...) form")
-    items = _proper_items(tree[1], _PROGRAM, tree[0].offset)
+    items = _proper_items(tree[1], "program", tree[0].offset)
     if len(items) < 2:
         raise CompileError(
             "program takes parameters, declarations, and one body",
             tree[0].offset,
         )
-    params = items[0]
+    params, *declarations, body = items
     _check_params(params)
     defs = Definitions()
-    for declaration, origin in _spliced(items[1:-1], include_paths):
+    for declaration, origin in _spliced(declarations, include_paths):
         try:
             defs.add(declaration)
         except CompileError as exc:
@@ -1189,7 +1018,7 @@ def compile_program(source, include_paths=()):
             if origin is None:
                 raise
             raise CompileError(f'in include "{origin}": {exc}') from None
-    return _compile(defs, params, items[-1])
+    return _compile(defs, params, body)
 
 
 def compile_expression(source, defs, include_paths=()):
@@ -1248,11 +1077,8 @@ def load_symbols(data):
     """The functions map of a bitlisp-sym-v0 object, validated
     closed: unknown keys, malformed hashes, and parameter text that
     is not a parameter tree are all rejected."""
-    if not isinstance(data, dict) or set(data) != {
-        "schema",
-        "functions",
-        "main_params",
-    }:
+    keys = {"schema", "functions", "main_params"}
+    if not isinstance(data, dict) or set(data) != keys:
         raise ValueError("symbol file must hold schema, functions, main_params")
     if data["schema"] != SYMBOLS_SCHEMA:
         raise ValueError(f"symbol file schema is not {SYMBOLS_SCHEMA}")
@@ -1276,11 +1102,9 @@ def load_symbols(data):
             or entry["name"] in CONDITION_CONSTANTS
         ):
             # The file is untrusted input and its names land in the
-            # debugger display, so a name must be a spelling the
-            # compiler accepts for a function, narrowed further to
-            # printable characters: definable alone would pass
-            # every control and format character the reader's
-            # four-character whitespace set does not claim, and a
+            # debugger display, so a name must be one the compiler
+            # accepts for a function and printable besides: definable
+            # alone passes control and format characters, and a
             # terminal obeys those.
             raise ValueError(f"malformed function name {entry['name']!r}")
         functions[key] = (entry["name"], _loaded_params(entry["params"]))

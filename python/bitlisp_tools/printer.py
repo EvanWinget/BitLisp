@@ -59,14 +59,16 @@ def _atom_text(atom, operator_position):
     return "0x" + atom.hex()
 
 
-def disassemble(node, rename=None):
+def disassemble(node, rename=None, spell=None):
     """The canonical text spelling of a node, ValueError on a non-node.
 
     The round-trip guarantee holds for the default spelling only.
     rename, when given, is consulted on every pair and its non-None
     answer prints in the pair's place: the debugger passes the
     symbol table's name lookup, so a compiled function body reads as
-    its source name instead of its bytecode.
+    its source name instead of its bytecode. spell, when given,
+    spells every leaf that is not an atom: the compiler passes a
+    bare name's spelling, so a source tree prints as written.
     """
     pieces = []
     stack = [(_NODE, node, False)]
@@ -76,6 +78,8 @@ def disassemble(node, rename=None):
             text = _atom_text(current, operator_position)
         elif isinstance(current, tuple) and len(current) == 2:
             text = rename(current) if rename is not None else None
+        elif spell is not None:
+            text = spell(current)
         else:
             raise ValueError(f"not a node: {current!r}")
         if kind == _TAIL and current == b"":
