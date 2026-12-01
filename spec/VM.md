@@ -1,19 +1,12 @@
 # BitLisp VM
 
-Status: Phase 1 complete (2026-07-29). This document is normative for
-the evaluator core and the complete v0 operator table. Constants
-marked PROVISIONAL and the open questions in the VM record's design
-decision record are owed to Phase 4.
+Status: normative for the evaluator core and the complete v0
+operator table.
 
-The evaluator is CLVM-derived. The shared core must be bit-for-bit
-equivalent to the pinned consensus oracle (`chia-rs`, flags 0) on the
-operator intersection. Every deliberate difference carries a
-divergence label (D1 to D9). The VM record in
-[docs/vm-record.md](../docs/vm-record.md) holds the divergence table,
-the oracle provenance, and the design decision record behind those
-labels, and nothing in it is needed to predict a vector's outcome.
-Every behavior in this document is pinned by vectors in
-`vectors/vm/`.
+The evaluator is CLVM-derived. Every deliberate difference from CLVM
+carries a divergence label (D1 to D9), and the VM record in
+[docs/vm-record.md](../docs/vm-record.md) holds the table behind the
+labels. Nothing in it is needed to predict a vector's outcome.
 
 ## 1. Values
 
@@ -51,11 +44,6 @@ rules on input (divergence D5). One node serializes as follows.
 
 nil is `0x80` (the zero-length case of the second row).
 
-Deserialization operates on an immutable byte string. The reference
-implementation rejects any other input type with `bad_encoding`
-before reading a byte, so type coercion can never produce a
-differently shaped tree.
-
 The deserializer rejects, with error `bad_encoding`:
 
 1. Truncated input, and input with trailing bytes after the root node.
@@ -71,14 +59,6 @@ exact inverses on the accepted domain.
 The length forms cap an atom at 2^34 - 1 bytes, so a longer atom has
 no wire encoding. The serializer reports `bad_encoding` for such an
 atom, the one case where that error arises outside deserialization.
-Input atoms are never oversized, deserialization bounds them by
-construction. Evaluation can only build an oversized atom as a
-freshly allocated operator result, and every freshly built result
-atom charges `MALLOC_COST_PER_BYTE = 10` per byte, so reaching this
-rejection requires a budget of at least 10 * 2^34, about 1.7 * 10^11
-cost units. The Phase 4 weight mapping is expected to grant budgets
-far below that threshold, making the rejection unreachable in
-consensus (a Phase 4 question, recorded in the VM record's D7 entry).
 
 ## 3. Evaluation
 
@@ -140,10 +120,7 @@ For a program `(op . args)`, in this exact sequence:
      check rides on the applied program's first charge, so pre-charge
      failures inside the applied program (a path walk into an atom,
      an improper argument list) are reported even when the accrued
-     cost already exceeds the budget. Such a charge always exists,
-     because every program charges before it completes (a path
-     lookup, a quote, or a dispatch cost), so no program can succeed
-     with an accrued cost above the budget. Apply then evaluates the first
+     cost already exceeds the budget. Apply then evaluates the first
      result as a program with the second result as its environment,
      and that evaluation's result or error is the apply's.
    - A table operator checks arity, validates arguments, and charges
@@ -157,17 +134,12 @@ at every charge. The budget is inclusive: a program whose total cost
 equals `max_cost` exactly succeeds. Exceeding it raises
 `cost_exceeded`.
 
-`max_cost` is a nonnegative integer. In the consensus interface it is
-an unsigned 64-bit quantity, derived from transaction weight in the
-Phase 4 mapping. The Python reference accepts any nonnegative Python
-integer and does not enforce the 64-bit bound, the hardened
-implementation will. A budget of zero is a real budget: every program
-charges at least once before completing, so no program succeeds under
-a zero budget. A program whose uncharged checks fail first (a path
-walk into an atom, an improper argument list, an unknown operator)
-reports that error, every other program reports `cost_exceeded`. Both
-CLVM oracles instead treat a zero `max_cost` as unlimited (divergence
-D7).
+`max_cost` is a nonnegative integer, in the consensus interface an
+unsigned 64-bit quantity. A budget of zero is a real budget
+(divergence D7): no program succeeds under it. A program whose
+uncharged checks fail first (a path walk into an atom, an improper
+argument list, an unknown operator) reports that error, every other
+program reports `cost_exceeded`.
 
 **The charge-before-completion invariant.** Every program charges at
 least once before it completes: a path lookup charges after its walk,
@@ -175,12 +147,7 @@ a quote charges 20, and every other application either fails or
 charges the dispatch cost 1 before its operator runs. Apply's
 deferred budget check (section 3.2) and the zero-budget rule above
 both rest on this invariant, and every future operator and special
-form must preserve it. As a backstop, `run` checks the accrued cost
-against the budget once more when evaluation completes. The backstop
-cannot fire while the invariant holds, so no vector can pin it. If a
-future change broke the invariant, the backstop would turn an
-over-budget success, a soundness failure, into `cost_exceeded`,
-failing closed.
+form must preserve it.
 
 ## 4. Operator table
 
@@ -200,118 +167,51 @@ bitwise family, the boolean family, and the crypto family (`sha256`,
 | `0x07` | `l` listp | 1 | TRUE if the argument is a pair, nil if it is an atom. |
 | `0x08` | `x` raise | any | Evaluates its arguments, then raises `user_raise`. Never returns. |
 | `0x09` | `=` equal | 2 | Byte equality of two atoms: TRUE if identical, nil otherwise. A pair argument raises `arg_not_atom`. |
-| `0x0a` | `>s` greater-bytes | 2 | Unsigned lexicographic comparison of two atoms: TRUE if the first is greater, nil otherwise. |
-| `0x0b` | `sha256` | 0 or more | The SHA-256 digest of the concatenation of its atom arguments. No arguments hashes the empty string. |
-| `0x0c` | `substr` | 2 or 3 | The slice of an atom from a start index to an end index, which defaults to the atom's length. |
+| `0x0a` | `>s` greater-bytes | 2 | Unsigned lexicographic comparison of two atoms' bytes, a proper prefix sorting before the longer atom: TRUE if the first is greater, nil otherwise. |
+| `0x0b` | `sha256` | 0 or more | The SHA-256 digest of the concatenation of its atom arguments, in argument order. No arguments hashes the empty string. |
+| `0x0c` | `substr` | 2 or 3 | The slice of an atom from a start index up to but not including an end index, which defaults to the atom's length. |
 | `0x0d` | `strlen` | 1 | The byte length of an atom, as a minimally encoded integer. |
-| `0x0e` | `concat` | 0 or more | The concatenation of its atom arguments. No arguments gives nil. |
-| `0x0f` | `secp_verify` | 3 | BIP340 Schnorr verification over secp256k1. TRUE on a valid signature, nil on an empty signature, `secp_verify_failed` otherwise. Divergence D2. |
+| `0x0e` | `concat` | 0 or more | The concatenation of its atom arguments, in argument order. No arguments gives nil. |
+| `0x0f` | `secp_verify` | 3 | `(secp_verify pubkey msg sig)`: BIP340 Schnorr verification over secp256k1. TRUE on a valid signature, nil on an empty signature without verification, `secp_verify_failed` otherwise. Divergence D2. |
 | `0x10` | `+` add | 0 or more | Sum of integer arguments. No arguments gives nil (zero). |
 | `0x11` | `-` subtract | 0 or more | First argument minus the rest. No arguments gives nil, one argument returns it. |
 | `0x12` | `*` multiply | 0 or more | Product. No arguments gives 1 (`0x01`). The running product is capped at 1024 magnitude bytes (below). |
 | `0x13` | `/` divide | 2 | Floor division, truncating toward negative infinity. Divisor zero raises `div_by_zero`. See divergence D6. |
 | `0x14` | `divmod` | 2 | Returns the pair `(quotient . remainder)` under floor division. Divisor zero raises `div_by_zero`. |
-| `0x15` | `>` greater | 2 | Signed integer comparison. TRUE if the first argument is strictly greater. |
+| `0x15` | `>` greater | 2 | Signed integer comparison. TRUE if the first argument is strictly greater, nil otherwise. |
 | `0x16` | `ash` arithmetic shift | 2 | Shift of the value's integer reading by a signed count: positive shifts left, negative shifts right with sign extension. |
-| `0x17` | `lsh` logical shift | 2 | Shift of the value's bytes read as an unsigned integer, re-encoded signed. |
+| `0x17` | `lsh` logical shift | 2 | Shift of the value's bytes read as an unsigned integer, by a signed count as for `ash`, the result re-encoded signed. |
 | `0x18` | `logand` | 0 or more | Bitwise AND fold over sign-extended two's complement. No arguments gives -1. |
-| `0x19` | `logior` | 0 or more | Bitwise inclusive-OR fold. No arguments gives nil. |
-| `0x1a` | `logxor` | 0 or more | Bitwise exclusive-OR fold. No arguments gives nil. |
+| `0x19` | `logior` | 0 or more | Bitwise inclusive-OR fold over sign-extended two's complement. No arguments gives nil. |
+| `0x1a` | `logxor` | 0 or more | Bitwise exclusive-OR fold over sign-extended two's complement. No arguments gives nil. |
 | `0x1b` | `lognot` | 1 | Bitwise complement, always `-(value + 1)`. |
 | `0x20` | `not` | 1 | TRUE if the argument is nil, nil otherwise. |
 | `0x21` | `any` | 0 or more | TRUE if at least one argument is not nil. No arguments gives nil. |
 | `0x22` | `all` | 0 or more | TRUE if every argument is not nil. No arguments gives TRUE. |
 | `0x3f` | `sha256tree` | 1 | The tree hash of its argument, atom or pair: an atom hashes as SHA-256 of `0x01` then the atom's bytes, a pair as SHA-256 of `0x02` then the first child's hash then the rest child's hash. Divergence D9. |
 
-The tree ops select, build, and compare nodes without interpreting
-them as integers:
-
-- `=` compares raw atom bytes. Redundantly encoded integers are
-  distinct values to `=`: `0x0001` does not equal `0x01`, and `0x00`
-  does not equal nil. There is no operand size limit, the cost is
-  linear in the bytes compared.
-- `i` treats nil as the only false value. Every other value selects
-  the second argument, the one-byte atom `0x00` and every pair
-  included.
-- No tree op charges malloc: every result is an existing node, the
-  pair built by `c`, or a shared constant (TRUE, nil).
-- Each tree op's checks all precede its single charge, in the order
-  given in COSTS.md: arity, then the pair or atom requirements. Every
-  check therefore wins over `cost_exceeded` when both would fire.
-
-All arithmetic operators require atom arguments and raise
-`arg_not_atom` on a pair argument. Arity violations raise
-`wrong_arg_count`. Results are minimally encoded integers (section 1),
-except `>` which returns TRUE or nil.
-
-**Operand size limits**, matching the consensus oracle and raising
-`arg_too_long`:
+**Operand size limits**, raising `arg_too_long`:
 
 | Operator | Limit |
 | --- | --- |
 | `*` | each argument atom at most 256 bytes |
 | `/`, `divmod` | numerator at most 256 bytes, divisor at most 1024 bytes |
-| `+`, `-`, `>` | no limit |
+| every other operator | no limit |
 
 The limit applies to the argument atom's length as given, redundant
 encoding bytes included: a 257-byte atom encoding the value 2 is
 rejected. The running product carries its own cap: after every
 multiplication step the accumulator's magnitude byte length must not
 exceed 1024, raising `arg_too_long`. Magnitude bytes count the
-absolute value's bits divided by eight, rounded up, the same
-sign-agnostic rule the accumulator's step costs use, so a product of
+absolute value's bits divided by eight, rounded up, so a product of
 exactly 2^8191 passes at 1024 magnitude bytes even though its encoded
-atom is 1025 bytes, 2^8192 fails, and -(2^8191) passes. The cap
-tracks the running product only, never any operand, and a later
-operand cannot repair a burst cap: a product that exceeds 1024
-magnitude bytes fails at that step even when the next operand is
-zero. Ordering, consensus-visible and pinned by vectors:
+atom is 1025 bytes. The cap tracks the running product only, never
+any operand, and a later operand cannot repair a burst cap: a product
+that exceeds 1024 magnitude bytes fails at that step even when the
+next operand is zero. COSTS.md section 1 places each of these checks
+among the operator's other checks and charges.
 
-- `*` checks each argument's atomness and size together, argument by
-  argument, in the conversion order of COSTS.md: an oversized first
-  argument is reported before a pair in the second.
-- The accumulator cap is checked after each step's charge and
-  multiply, before the next argument is examined: an over-cap product
-  is reported before a pair in the following argument, and a budget
-  too small for the step's charge reports `cost_exceeded` rather than
-  the cap.
-- `/` and `divmod` check both arguments' atomness first, then both
-  sizes: a pair in either argument is reported before an oversized
-  operand.
-- Size checks precede the operator's charges and the zero-divisor
-  check: dividing an oversized numerator by zero reports
-  `arg_too_long`.
-
-Floor division examples, pinned by vectors: `7 / 2 = 3`,
-`-7 / 2 = -4`, `divmod(-7, 2) = (-4 . 1)`.
-
-The bytes and strings ops treat atoms as raw byte strings, never as
-integers. All four require atom arguments and raise `arg_not_atom` on
-a pair, except that a pair in a `substr` index position raises
-`bad_index` (below). None has an operand size limit.
-
-- `>s` compares raw atom bytes as unsigned values, lexicographically:
-  the first differing byte position decides, the greater byte winning,
-  and when one atom is a proper prefix of the other the longer one is
-  greater. Equal atoms give nil. Redundantly encoded integers are
-  distinct values to `>s`, and `0x0001` is less than `0x01` because
-  its first byte is smaller. No malloc: the result is TRUE or nil.
-- `strlen` returns its argument's byte length as given, redundant
-  encoding bytes included, as a minimally encoded integer.
-- `concat` returns the concatenation of its arguments in argument
-  order, a freshly built atom. Concatenation is the one implemented
-  operator whose result can exceed every input atom, but its
-  per-input-byte charge is above the plain malloc rate, so the
-  section 2 threshold for building an atom the wire format cannot
-  encode applies unchanged.
-- `substr` returns the slice of its first argument from index `start`
-  up to but not including index `end`. The two-argument form
-  `(substr data start)` slices to the end of the atom. The result is
-  a portion of an existing atom, charged no malloc, and never longer
-  than the data argument, so `substr` alone can never build an
-  oversized atom.
-
-`substr` index arguments follow consensus exactly, pinned by vectors:
+`substr` index arguments:
 
 - An index must be an atom of at most four bytes. A longer atom or a
   pair raises `bad_index`.
@@ -322,141 +222,19 @@ a pair, except that a pair in a `substr` index position raises
   encoding of the same value raises `bad_index`.
 - The indices must satisfy `0 <= start <= end <= strlen(data)`, else
   `index_out_of_range`. A negative index is out of range, not a
-  from-the-end reference. `start = end` gives nil, and both indices
-  equal to the length are legal, so `(substr data (strlen data))` is
-  nil for any atom.
+  from-the-end reference. `start = end` gives nil.
 
-The bitwise ops read atoms as signed two's-complement integers, like
-the arithmetic family, and return minimally encoded integer results.
-All six require an atom in every value position and raise
-`arg_not_atom` on a pair there, except that a pair in a shift count
-position raises `bad_index` (below). None has an operand size limit.
+A shift count follows the `substr` index rules: an atom of at most
+four bytes read as a signed integer, redundant encoding bytes legal
+within the cap, a pair or a longer atom raising `bad_index`. Its
+magnitude is additionally capped at 65535, raising `shift_too_large`
+beyond it in either direction.
 
-- `logand`, `logior`, `logxor` fold their arguments under bitwise
-  AND, inclusive OR, and exclusive OR of sign-extended two's
-  complement. With no arguments they return their fold identities:
-  -1 (the one-byte atom `0xff`) for `logand`, nil for the other two.
-  With one argument they return its value, minimally re-encoded.
-- `lognot` takes exactly one argument and returns its bitwise
-  complement, always `-(value + 1)`. `(lognot nil)` is -1.
-- `ash` shifts the value's integer reading: a positive count shifts
-  left, a negative count shifts right with sign extension, so a right
-  shift floors like `/`: `(ash -7 -1)` is -4, and a negative value
-  shifted right far enough settles at -1, never 0.
-- `lsh` shifts the value's byte string read as an unsigned integer,
-  redundant encoding bytes included, then encodes the result signed
-  as usual. A shift can therefore change sign and value: `(lsh -1 0)`
-  is 255 (`0x00ff`), and `(lsh 0x00ff 0)` is also 255 because the
-  unsigned reading of both spellings is 255.
-
-Shift count arguments follow the substr index rules, pinned by
-vectors: an atom of at most four bytes read as a signed integer,
-redundant encoding bytes legal within the cap (leading zeros on a
-non-negative count, leading `0xff` on a negative one, the section 1
-rule), a pair or a longer atom raising `bad_index`. The count's magnitude is additionally capped at
-65535, raising `shift_too_large` beyond it in either direction. The
-checks run in consensus order, all before any charge: the value's
-atom check first (a pair value is reported before any count defect),
-then the count's shape, then the count's range.
-
-A left shift can grow an atom by at most 8192 bytes over its input:
-a count of 65535 bits adds up to 8192 magnitude bytes, so
-`(ash (q . 1) (q . 65535))` grows one byte to 8193, sign byte
-included, pinned by vectors. The result charges plain malloc per
-byte, so the section 2 threshold for building an atom the wire
-format cannot encode applies unchanged.
-
-The boolean ops test nil-ness and return the shared TRUE and nil
-constants. Any node is legal in any position, and nil is the only
-false value (the one-byte atom `0x00` and every pair are true), the
-same rule `i` applies to its selector.
-
-- `not` takes exactly one argument: TRUE if it is nil, nil otherwise.
-- `any` returns TRUE if at least one argument is not nil, and nil
-  with no arguments.
-- `all` returns nil if at least one argument is nil, and TRUE with no
-  arguments.
-- No boolean op charges malloc, and no boolean cost carries a
-  per-byte term: a large atom argument costs the same as a one-byte
-  one.
-
-The crypto family holds `sha256`, `secp_verify`, and `sha256tree`.
-The first two treat atoms as raw byte strings, like the bytes and
-strings ops: every argument must be an atom, and a pair raises
-`arg_not_atom`. `sha256tree` hashes structure, so its single argument
-may be any node. Neither hashing operator has an operand size limit.
-
-- `sha256` returns the SHA-256 digest of the concatenation of its
-  arguments in argument order, a freshly built 32-byte atom charging
-  malloc. With no arguments it hashes the empty string, and a nil
-  argument contributes no bytes but is still an argument: `(sha256)`
-  and `(sha256 nil)` return the same digest at different costs.
-- Hashing consumes each argument atom's actual bytes, redundant
-  encoding bytes included, the same bytes the per-byte cost counts:
-  `(sha256 (q . 0x0002))` hashes two bytes and its digest differs
-  from `(sha256 (q . 0x02))`.
-- The result is always exactly 32 bytes, so `sha256` can never build
-  an atom the wire format cannot encode.
-
-`(sha256tree X)` returns the 32-byte **tree hash** of the node X
-(divergence D9), a content address for a whole tree:
-
-- An atom's tree hash is the SHA-256 digest of the byte `0x01`
-  followed by the atom's bytes, so nil's tree hash digests the single
-  byte `0x01`. A pair's tree hash is the SHA-256 digest of the byte
-  `0x02` followed by the first child's tree hash then the rest
-  child's tree hash, 65 bytes in all.
-- The two tag bytes separate leaves from pairs, and the fixed 32-byte
-  child-hash width makes the pair form unambiguous, so distinct trees
-  have distinct hashes up to SHA-256 collision resistance.
-- Exactly one argument, which may be any node. There is no
-  `arg_not_atom` path, and no operand size or depth limit, the cost
-  budget is the only bound. The arity check precedes every charge, so
-  `wrong_arg_count` wins over `cost_exceeded` when both would fire.
-- Atoms hash their actual bytes as given, redundant encoding bytes
-  included, like `sha256`: the tree hashes of `0x0002` and `0x02`
-  differ.
-- Cost accrues per visited node during the walk, checked at every
-  charge, and the walk follows structure without deduplicating
-  sharing: a pair built as `(c X X)` reaches X twice, and both visits
-  charge. Charging as the walk proceeds is load-bearing for
-  soundness, not only for cost accounting. COSTS.md sections 1 and 8
-  state the rule and the work-amplification hazard it closes.
-- The result is a freshly built 32-byte atom charging malloc, so
-  `sha256tree` can never build an atom the wire format cannot encode.
-
-`secp_verify` is the one operator with no CLVM counterpart in any
-form (divergence D2). `(secp_verify pubkey msg sig)` verifies a
-BIP340 Schnorr signature over secp256k1.
-
-- Checks run in this order, all before the operator's single charge:
-  the arity check (exactly 3, else `wrong_arg_count`), then each
-  argument's atom check in argument order (a pair raises
-  `arg_not_atom`), then each argument's shape in argument order.
-  `pubkey` must be exactly 32 bytes, an x-only public key. `msg`
-  must be exactly 32 bytes. `sig` must be the empty atom or exactly
-  64 bytes. Any other length raises `secp_verify_failed`.
-- The message is the exact 32 bytes signed, never hashed again by
-  the operator. Programs hash their data explicitly with `sha256`
-  first, keeping domain separation visible in the program (a
-  recorded curation choice, the VM record's D2 entry: BIP348's
-  CHECKSIGFROMSTACK instead accepts arbitrary-length unhashed
-  messages).
-- The result is tri-state, the tapscript CHECKSIG rule. An empty
-  `sig` returns nil without verification. A valid signature returns
-  TRUE. Everything else raises `secp_verify_failed`, including a
-  `pubkey` that lifts to no curve point and every signature BIP340
-  rejects. The empty-signature nil lets a program decline an
-  optional signature branch, while an invalid non-empty signature
-  can never be turned into a value, so failures cannot be ground
-  through and ignored.
-- Verification follows BIP 340's Verify algorithm exactly, pinned by
-  the official BIP340 vectors and a differential against Bitcoin
-  Core's test-framework implementation (provenance in the VM
-  record).
-- No malloc: every result is a shared constant. The single flat
-  charge precedes the empty-signature branch and the verification
-  work, so the budget gates the expensive step (COSTS.md section 1).
+`secp_verify` follows BIP 340's Verify algorithm exactly. `pubkey`
+must be exactly 32 bytes, an x-only public key, `msg` exactly 32
+bytes, and `sig` the empty atom or exactly 64 bytes, else
+`secp_verify_failed`. `msg` is the exact 32 bytes signed, never
+hashed again by the operator.
 
 ## 5. Error taxonomy
 
@@ -484,15 +262,3 @@ informative, not normative.
 | `secp_verify_failed` | A `secp_verify` shape defect (pubkey not 32 bytes, message not 32 bytes, signature neither empty nor 64 bytes) or a failed BIP340 verification | (not in the intersection, D2) | (not in the intersection, D2) |
 | `user_raise` | The `x` operator | clvm raise | clvm raise |
 | `cost_exceeded` | Cost budget exceeded | cost exceeded or below zero | cost exceeded |
-
-One message column is actively misleading: both oracles' `bad_index`
-message claims to reject leading zeros, but both binaries accept
-leading zero bytes on a `substr` index and on a shift count within
-the four-byte cap, verified by probes and pinned by vectors. The
-message text describes neither oracle's behavior and must not be
-read back into the rule. The Python oracle additionally reports a
-pair in a shift count position with its generic "requires int args"
-message, indistinguishable from a pair in the value position, where
-the consensus oracle distinguishes the two. The diff harness carries
-a tolerance for that conflation.
-
