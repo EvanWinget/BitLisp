@@ -71,8 +71,10 @@ _TOP, _LEFT, _RIGHT = 1, 2, 3
 # The declaration heads a program form accepts, the one tuple the
 # REPL's line dispatch reads too, so the two surfaces cannot drift.
 DECLARATION_KEYWORDS = ("defun", "defun-inline", "defconstant", "include")
-_EXPRESSION_FORMS = ("if", "let", "list", "list*", "assert", "and", "or")
-RESERVED_WORDS = frozenset({"program", *DECLARATION_KEYWORDS, *_EXPRESSION_FORMS})
+# The expression forms whose parts are all expressions. let, the
+# one other expression form, binds names.
+_PARTS_FORMS = ("if", "list", "list*", "assert", "and", "or")
+RESERVED_WORDS = frozenset({"program", "let", *DECLARATION_KEYWORDS, *_PARTS_FORMS})
 
 # How deep inline calls may nest inside inline bodies before the
 # compiler rejects the program: recursion needs the function tree,
@@ -617,7 +619,7 @@ class _Compilation:
         name = head.name
         if name == "let":
             return self._let(head, tail, bindings)
-        if name in _EXPRESSION_FORMS:
+        if name in _PARTS_FORMS:
             return self._parts_form(head, tail, bindings)
         if name == "program" or name in DECLARATION_KEYWORDS:
             raise CompileError(f"{name} form is not an expression", head.offset)
@@ -663,13 +665,17 @@ class _Compilation:
         # and, or: the result is boolean, 1 or nil, never an
         # operand's value. Evaluation ends at the first falsy
         # operand of and, at the first truthy operand of or.
-        result = _TRUE if name == "and" else NIL
-        for condition in reversed(parts):
-            if name == "and":
+        if name == "and":
+            result = _TRUE
+            for condition in reversed(parts):
                 result = _lazy_if(condition, result, NIL)
-            else:
+            return result
+        if name == "or":
+            result = NIL
+            for condition in reversed(parts):
                 result = _lazy_if(condition, _TRUE, result)
-        return result
+            return result
+        raise AssertionError(f"{name} is not a form of expression parts")
 
     def _let(self, head, tail, bindings):
         """The bound names become parameters of the body, applied
@@ -940,7 +946,7 @@ def _spliced(declarations, include_paths, loaded=None):
     if loaded is None:
         loaded = set()
     # The files being spliced, outermost first: each one's identity
-    # and the name that included it.
+    # and the name it was included under.
     chain = {}
     stack = [(declaration, None) for declaration in reversed(declarations)]
     while stack:
