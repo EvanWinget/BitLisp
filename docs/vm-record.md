@@ -402,7 +402,7 @@ marked open name the phase that owes the answer.
      `cost_exceeded`, bounding the work a budget can buy. An
      implementation that hashes first and charges after is open to
      unbounded work under a small budget, the same hazard class as
-     the substr copy-on-slice note in COSTS.md section 5.
+     the substr slice-by-reference rule in COSTS.md section 5.
 
    Addendum (2026-08-16, from the public record in §8.5 of the
    evaluation doc). The flexible-coin-earmarks design warns that a
