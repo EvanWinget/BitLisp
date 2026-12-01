@@ -13,9 +13,10 @@ message records, or fee reserves it produces), and how the
 conditions of every input are checked against the containing
 Bitcoin transaction.
 
-Target property: a reviewer who has read this document, with the
-constants of COSTS.md section 10, can predict the outcome of every
-vector in `vectors/conditions/` and `vectors/validation/`.
+Target property: a reviewer who has read this document and the
+sections of VM.md, COSTS.md, and SPEC.md it cites can predict the
+outcome of every vector in `vectors/conditions/` and
+`vectors/validation/`.
 
 Rules are numbered 1 to 8 in the order they landed. Each is stated
 where it applies, and its heading carries its number.
@@ -240,7 +241,8 @@ binds future rules exactly as it binds the current ones.
 
 A transaction is valid under this document if and only if every
 condition of every BitLisp input is well-formed (the encoding
-rules of section 1 and rule 6, the stage 1 checks),
+rules of section 1 and rule 6 and the argument rules of section
+6, the stage 1 checks),
 every input's charges are covered by its budget (rule 5),
 every claim is assigned a satisfier, every assert holds, the
 message ledger of rule 3 balances, and the fee covers rule 7's
@@ -385,8 +387,8 @@ from its name, and a violation is `bad_condition_arg`:
 | `mode` | minimally encoded integer, 0 to 31 for ASSERT_ANNOUNCEMENT, a commitment value, and 0 to 1023 for ASSURE and REQUIRE |
 | `announcer...`, `requirer...`, `assurer...` | the specifier operands rule 3 states for a commitment value, in rule 3's order, each with the domain of its name: for `announcer...` the value is `mode`, for `requirer...` the requirer half of `mode`, for `assurer...` the assurer half |
 
-The cost column names a constant of COSTS.md section 10, charged
-once per occurrence under rule 5. The validation column names the
+The cost column is the entry's cost line: a constant of COSTS.md
+section 10, charged once per occurrence under rule 5. The validation column names the
 rule the entry is checked under and its stage (section 4). An
 assert is checked under the assert clause of section 3 and rule 2.
 
@@ -396,7 +398,7 @@ An **output claim** is a pair (`scriptPubKey`, `amount`) demanded of
 the transaction's outputs. Each vocabulary entry states whether it
 produces a claim. CREATE_OUTPUT produces exactly one claim, its own
 argument pair. CREATE_OUTPUT_TAPROOT produces exactly one claim, the
-pair (`spk`, `amount`) its entry derives. Nothing in this document
+pair (`spk`, `amount`) its entry derives. Nothing in this rule
 distinguishes which entry produced a claim.
 
 Let C be the multiset of all output claims produced by all BitLisp
@@ -671,7 +673,8 @@ checked as asserts, not through the ledger.
 **Announcements.** Each ANNOUNCE condition of an input creates the
 announcement (that input, `namespace`, `payload`), and claims
 nothing, asserts nothing, and contributes no message record. An
-ASSERT_ANNOUNCEMENT condition asserts that some single input
+ASSERT_ANNOUNCEMENT condition claims nothing and asserts that some
+single input
 carries an ANNOUNCE condition whose `namespace` and `payload`
 equal the assert's operands byte-exact, and that the same input's
 self specifier at the assert's commitment value, its `mode`,
