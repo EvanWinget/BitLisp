@@ -34,7 +34,7 @@ SLACK = 100
 # reader must hold to judge the proposal. The compiler is counted
 # again inside the authoring tools, with its own limits.
 BUDGETS = (
-    ("core: spec and reference", ("spec/*.md", "python/bitlisp/*.py"), 4500, 5000),
+    ("core: spec and reference", ("spec/*.md", "python/bitlisp/*.py"), 4500, 4950),
     ("authoring tools", ("python/bitlisp_tools/*.py",), 3000, 3600),
     ("the compiler alone", ("python/bitlisp_tools/compiler.py",), 800, 1300),
     ("puzzles", ("puzzles/*",), 700, 700),

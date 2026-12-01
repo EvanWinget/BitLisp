@@ -345,7 +345,8 @@ Three choices made there, none a change to the scheme:
 - Base consensus's control block checks are run by the reference
   as a precondition and reported outside the error taxonomy
   (`BaseConsensusError`), never as a code a vector could pin: the
-  spec says a spend failing them never reaches it, and a reference
+  spec says base consensus checks the control block before any of
+  its rules runs, and a reference
   that read the triple unchecked would call spends valid that base
   consensus rejects. A vector whose witness fails them is
   malformed.

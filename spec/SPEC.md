@@ -12,18 +12,8 @@ pipeline that runs over them. Evaluator semantics live in
 ## 1. Overview
 
 A BitLisp program is committed in a taproot output as one leaf of
-the output's script tree, under the leaf version section 2 assigns.
-The leaf commits to the program by its tree hash. A spend of that
-leaf is a BIP341 script-path spend whose witness carries four
-elements: the solution, the serialized program, the leaf script,
-and the control block, with an annex after them only when the
-program commits to one. Base consensus authenticates the leaf
-against the spent output exactly as it does for every script-path
-spend, and the rules of this document then run: the program must
-match the leaf, the program evaluates over the solution under a
-cost budget derived from the witness weight, the value it returns
-is parsed as a condition list, and the condition list is validated
-against the spending transaction together with every other input's.
+the output's script tree, and a spend of that leaf is a BIP341
+script-path spend:
 
 ```
   witness    [solution]  [program]  [leaf script]  [control block]
@@ -84,21 +74,11 @@ m)` with `tag` the ASCII bytes of the tag name, as the
 CREATE_OUTPUT_TAPROOT entry of CONDITIONS.md defines it, and `0x20`
 is the compact-size encoding of the 32-byte script length.
 
-A program is identified by its tree hash and by nothing else. The
-tree hash is a function of the program's node, and VM.md section 2
-gives every node exactly one serialization, so a program has one
-identity however it is written down. A curried program is one
-program: a leaf commits to the curried program's tree hash, fixed
-values included, and the uncurried program has no separate
-standing in the commitment.
-
 ### 2.3 The tree
 
-A BitLisp leaf is an ordinary BIP341 leaf. A script tree holds any
-number of leaves in any arrangement BIP341 admits, BitLisp leaves
-and leaves of other versions alike, and a spend reveals exactly one
-leaf. Two BitLisp leaves of one tree are two independently
-spendable programs of the same output.
+A BitLisp leaf is an ordinary BIP341 leaf: a script tree holds any
+number of them in any arrangement BIP341 admits, beside leaves of
+other versions.
 
 A BitLisp spend's execution identity, the triple VALIDATION.md's
 transaction view carries, is read from the control block `c` of
@@ -115,37 +95,22 @@ reads it:
   `tagged_hash("TapBranch", e_j || k_j)` otherwise. `merkleRoot` is
   `k_m`.
 
-When `m` is 0 the merkle root is the tapleaf hash itself, so a
-BitLisp spend's `merkleRoot` is never empty: the empty root the
-CREATE_OUTPUT_TAPROOT entry admits names an output with no script
-tree, which has no leaf to execute.
-
 Base consensus accepts the spend only when the spent scriptPubKey
 is `0x51 0x20` followed by the x coordinate of `P + t*G`, where `P`
 is the point with x coordinate `internalKey` and even y, `t` is
 `tagged_hash("TapTweak", internalKey || merkleRoot)`, and the low
-bit of `c[0]` equals the parity of that point's y coordinate. This
-document takes the triple as authenticated by that check and
-derives nothing further from it.
+bit of `c[0]` equals the parity of that point's y coordinate.
 
 ### 2.4 Digest domains
 
-A tree hash never enters a script tree as a node. The leaf script
+A tree hash never enters a script tree as a node: the leaf script
 is the tree hash as data, and the tree's nodes are BIP341's tagged
-hashes over it: the tapleaf hash wraps the leaf script under
-`BITLISP_LEAF_VERSION`, and every branch and the tweak wrap tagged
-hashes again. The two kinds of digest a BitLisp validator computes
-are further disjoint by preimage, and no preimage is valid under
-both:
-
-- A tree hash. Its preimage begins with the byte `0x01` (an atom)
-  or `0x02` (a pair).
-- A tagged hash. Its preimage begins with the 64-byte prefix
-  `sha256(tag) || sha256(tag)`, whose first byte is the first byte
-  of `sha256(tag)`.
-
-Every tag a BitLisp validator hashes under, and the first byte of
-each tag digest:
+hashes over it. The two kinds of digest a BitLisp validator
+computes are also disjoint by preimage. A tree hash's preimage
+begins with the byte `0x01` (an atom) or `0x02` (a pair). A tagged
+hash's preimage begins with `sha256(tag)`, and no tag a BitLisp
+validator hashes under has a digest whose first byte is `0x01` or
+`0x02`:
 
 | tag | first byte |
 | --- | --- |
@@ -162,15 +127,11 @@ each tag digest:
 | `BitLisp/sig/raw` | `0x56` |
 | `BitLisp/sig/my_outpoint` | `0xda` |
 
-None is `0x01` or `0x02`, so no tree-hash preimage is a tagged-hash
-preimage and no tagged-hash preimage is a tree-hash preimage. A
-tag added to any companion document adds a row here.
+A tag added to any companion document adds a row here.
 
-`BIP0340/challenge` is the challenge tag of BIP340's Verify, which
-`secp_verify` and the signature asserts compute. The three other
-digests the companion documents read, the txid and the outputs
-hash of VALIDATION.md's transaction view and the annex hash of
-section 3.4, are Bitcoin's own untagged constructions. None
+The three other digests the companion documents read, the txid and
+the outputs hash of VALIDATION.md's transaction view and the annex
+hash of section 3.4, are Bitcoin's own untagged constructions. None
 enters a script tree, no rule compares any of them against a
 digest of the two kinds above, and each reaches a rule only as a
 value compared against a condition operand or bound as data into
@@ -251,14 +212,10 @@ VALIDATION.md rule 5. The input then enters the transaction view
 carrying its condition list and its execution identity, and
 VALIDATION.md's rules run over the assembled transaction.
 
-Two programs follow from these rules and are named so they are
-pinned. The program that is the atom `1` returns its solution, so
-a leaf committing to it accepts any condition list the spender
-supplies: the anyone-can-spend leaf. The program nil returns nil
-whatever the solution, the empty condition list, which
-CONDITIONS.md accepts and which constrains nothing, so a leaf
-committing to nil is spendable by anyone too, its spend
-contributing no condition to the transaction.
+Two programs are named. The atom `1` returns its solution, so its
+leaf accepts any condition list the spender supplies: the
+anyone-can-spend leaf. Nil returns nil whatever the solution, the
+empty condition list.
 
 ### 3.4 The annex
 
@@ -279,19 +236,14 @@ otherwise. No rule reads the annex's content.
   annex hashes to a different value, is unsatisfied,
   `unsatisfied_annex_assert`, the CONDITIONS.md entry.
 
-Together the two rules make an input's annex committed data the
-spender chose: no third party can attach, remove, or alter one
-without invalidating the spend.
-
 ## 4. Validation pipeline
 
-A BitLisp spend passes through six stages. The first five are
-per-input work that reads the input's own witness and prevout, and
-run independently for every BitLisp input of a transaction. The
+A BitLisp spend passes through six stages, in order. The first five
+are per-input work that reads the input's own witness and prevout,
+and run independently for every BitLisp input of a transaction. The
 sixth reads the assembled transaction. A failure at any stage
 invalidates the transaction, and the error named is diagnostic:
-the consensus fact is invalidity, and the names distinguish the
-failure modes so each has its own vector.
+the consensus fact is invalidity.
 
 | stage | work | failure modes |
 | --- | --- | --- |
@@ -304,6 +256,4 @@ failure modes so each has its own vector.
 
 Stages 1 to 3 precede VALIDATION.md's stage 1, stages 4 and 5 are
 that stage, the stateless per-spend work, and stage 6 is its
-stages 2 to 5. The control block's own
-checks, base consensus's, precede stage 1: a spend that fails them
-never reaches this document.
+stages 2 to 5.
