@@ -768,33 +768,26 @@ class _Compilation:
         params, body, arity = self.defs.inlines[name]
         arguments = _call_arguments(head, tail, arity)
         compiled = [self.expression(argument, bindings) for argument in arguments]
+        if self.inline_depth >= INLINE_DEPTH_LIMIT:
+            message = f"inline expansion exceeds {INLINE_DEPTH_LIMIT} levels"
+            raise _inline_error(name, message, head.offset)
         self.inline_depth += 1
         try:
-            if self.inline_depth > INLINE_DEPTH_LIMIT:
-                raise _inline_error(
-                    name,
-                    f"inline expansion exceeds {INLINE_DEPTH_LIMIT} levels",
-                    head.offset,
-                )
-            try:
-                result = self.expression(body, _bind_inline_params(params, compiled))
-            except CompileError as exc:
-                # One wrap, at the innermost inline frame, so the
-                # error names the function whose declaring text the
-                # offset indexes, and every outer frame passes it
-                # through instead of stacking prefixes.
-                if exc.inline_named:
-                    raise
-                raise _inline_error(name, str(exc)) from None
-            if self._node_size(result) > INLINE_SIZE_LIMIT:
-                raise _inline_error(
-                    name,
-                    f"inline expansion exceeds {INLINE_SIZE_LIMIT} nodes",
-                    head.offset,
-                )
-            return result
+            result = self.expression(body, _bind_inline_params(params, compiled))
+        except CompileError as exc:
+            # One wrap, at the innermost inline frame, so the error
+            # names the function whose declaring text the offset
+            # indexes, and every outer frame passes it through
+            # instead of stacking prefixes.
+            if exc.inline_named:
+                raise
+            raise _inline_error(name, str(exc)) from None
         finally:
             self.inline_depth -= 1
+        if self._node_size(result) > INLINE_SIZE_LIMIT:
+            message = f"inline expansion exceeds {INLINE_SIZE_LIMIT} nodes"
+            raise _inline_error(name, message, head.offset)
+        return result
 
     def _call(self, head, tail, bindings):
         name = head.name
