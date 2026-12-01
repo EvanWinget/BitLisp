@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "VALIDATION.md rules 1, 2, and 8 over CONDITIONS.md entries CREATE_OUTPUT, CREATE_OUTPUT_TAPROOT, ASSERT_MY_TAPTREE, ASSERT_MY_AMOUNT, ASSERT_MY_SCRIPTPUBKEY, ASSERT_SIG_MY_OUTPOINT, ASSERT_SEQUENCE_HEIGHT, and SEAL_OUTPUTS: the vault lifecycle",
+ "spec": "CONDITIONS.md rules 1, 2, and 8 over the entries CREATE_OUTPUT, CREATE_OUTPUT_TAPROOT, ASSERT_MY_TAPTREE, ASSERT_MY_AMOUNT, ASSERT_MY_SCRIPTPUBKEY, ASSERT_SIG_MY_OUTPOINT, ASSERT_SEQUENCE_HEIGHT, and SEAL_OUTPUTS: the vault lifecycle",
  "cases": [
   {
    "name": "trigger_valid",

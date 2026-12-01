@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "CONDITIONS.md seals family under VALIDATION.md rule 2's assert clause and the composition guarantee's seal scoping",
+ "spec": "CONDITIONS.md seals family under rule 2's assert clause and the composition guarantee's seal scoping",
  "cases": [
   {
    "name": "seal_satisfied_validates",

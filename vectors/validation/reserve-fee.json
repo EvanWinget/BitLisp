@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "CONDITIONS.md RESERVE_FEE entry under VALIDATION.md rule 7 and the composition guarantee",
+ "spec": "CONDITIONS.md rule 7 (RESERVE_FEE) and the composition guarantee",
  "cases": [
   {
    "name": "boundary_equality_validates",

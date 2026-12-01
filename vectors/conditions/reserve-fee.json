@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "conditions",
- "spec": "CONDITIONS.md RESERVE_FEE entry and section 1 encoding",
+ "spec": "CONDITIONS.md rule 7 (RESERVE_FEE) and section 1 encoding",
  "cases": [
   {
    "name": "reserve_parses",

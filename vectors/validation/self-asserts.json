@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "CONDITIONS.md self asserts under the VALIDATION.md rule 2 assert clause",
+ "spec": "CONDITIONS.md self asserts under the rule 2 assert clause",
  "cases": [
   {
    "name": "outpoint_satisfied",

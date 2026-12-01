@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "VALIDATION.md rules 1 and 3: the vault consolidation message ledger, its composition cases, and its theft cases",
+ "spec": "CONDITIONS.md rules 1 and 3: the vault consolidation message ledger, its composition cases, and its theft cases",
  "cases": [
   {
    "name": "consolidate_two_followers_valid",

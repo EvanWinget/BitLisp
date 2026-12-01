@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "CONDITIONS.md time asserts under the VALIDATION.md rule 2 assert clause and the composition guarantee",
+ "spec": "CONDITIONS.md time asserts under the rule 2 assert clause and the composition guarantee",
  "cases": [
   {
    "name": "vault_delay_satisfied",

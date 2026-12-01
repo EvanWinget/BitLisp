@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "conditions",
- "spec": "VALIDATION.md rule 5 (accounting, charge order, inclusive budget) over COSTS.md section 10 and the cost lines of CONDITIONS.md",
+ "spec": "CONDITIONS.md rule 5 (accounting, charge order, inclusive budget) over COSTS.md section 10 and the cost column of the vocabulary table",
  "cases": [
   {
    "name": "generic_self_assert_costs_200",

@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "validation",
- "spec": "VALIDATION.md rule 4, duplicate meaning follows what the condition produces",
+ "spec": "CONDITIONS.md rule 4, duplicate meaning follows what the condition produces",
  "cases": [
   {
    "name": "dup_identical_locktime_asserts_one_input",

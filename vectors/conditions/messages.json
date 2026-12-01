@@ -1,7 +1,7 @@
 {
  "schema": "bitlisp-vector-v0",
  "suite": "conditions",
- "spec": "CONDITIONS.md message family: specifier operands, mode domains, arity, payload bounds",
+ "spec": "CONDITIONS.md rule 3, the message family: specifier operands, mode domains, arity, payload bounds",
  "cases": [
   {
    "name": "assure_full_mode_parses",
