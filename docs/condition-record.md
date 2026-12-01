@@ -2,7 +2,7 @@
 
 The rationale, reference provenance, and decision record for the
 condition layer and its validation rules (`spec/CONDITIONS.md`,
-which since 2026-11-30 also holds what was `spec/CONDITIONS.md`:
+which since 2026-11-30 also holds what was `spec/VALIDATION.md`:
 decision by Evan, so that no condition's meaning is split across
 two documents). The spec states behavior only. This record says
 why, and what the evidence was. It is the Phase 2 counterpart of the

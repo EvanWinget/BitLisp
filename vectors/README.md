@@ -68,6 +68,9 @@ differs, each cites its divergence row.
 }
 ```
 
+`max_cost` is optional: it is the inclusive per-input budget of the
+parse, and a case without it parses under no budget.
+
 `expect` is either `{"parsed": [...]}` with one JSON object per parsed
 condition (`{"opcode", "script_pubkey", "amount"}` for CREATE_OUTPUT,
 `{"opcode", "internal_key", "merkle_root", "amount", "script_pubkey"}`
