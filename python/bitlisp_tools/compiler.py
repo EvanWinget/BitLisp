@@ -546,11 +546,10 @@ class _Compilation:
         # tree, as the whole environment, path 1.
         self.args_root = _RIGHT if fn_paths else _TOP
         self.inline_depth = 0
-        # The size memo maps node ids to structural sizes, and the
-        # measured list keeps every memoized node alive so a
-        # recycled id can never alias a new node.
+        # The size memo maps a node's id to the node and its size.
+        # Holding the node keeps it alive, so a recycled id can
+        # never alias a new node.
         self.node_sizes = {}
-        self.measured_nodes = []
 
     def _node_size(self, node):
         """Structural node count of an emitted tree, memoized
@@ -559,23 +558,17 @@ class _Compilation:
         sizes = self.node_sizes
         stack = [node]
         while stack:
-            current = stack.pop()
-            key = id(current)
-            if key in sizes:
-                continue
-            if not is_pair(current):
-                sizes[key] = 1
-                self.measured_nodes.append(current)
-                continue
-            left_key, right_key = id(current[0]), id(current[1])
-            if left_key in sizes and right_key in sizes:
-                sizes[key] = 1 + sizes[left_key] + sizes[right_key]
-                self.measured_nodes.append(current)
+            # A node waits on the stack until its children are sized.
+            current = stack[-1]
+            children = current if is_pair(current) else ()
+            unsized = [child for child in children if id(child) not in sizes]
+            if unsized:
+                stack.extend(unsized)
             else:
-                stack.append(current)
-                stack.append(current[0])
-                stack.append(current[1])
-        return sizes[id(node)]
+                size = 1 + sum(sizes[id(child)][1] for child in children)
+                sizes[id(current)] = (current, size)
+                stack.pop()
+        return sizes[id(node)][1]
 
     def _environment(self, arguments):
         """The node that rebuilds an environment around an arguments
