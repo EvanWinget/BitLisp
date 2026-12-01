@@ -47,23 +47,12 @@ A transaction is:
   32-byte merkle root of the spending path, and `internalKey`, the
   32-byte x-only internal key the control block carries, and, when
   its witness carries an annex, `annexHash`, the 32-byte
-  `sha_annex` digest of BIP341 over it, absent otherwise. Base
-  consensus authenticates all three during every script-path
-  spend, hashing the revealed leaf into `tapleaf`, combining it
-  with the control block's path into `merkleRoot`, lifting
-  `internalKey` to a curve point, and checking the tweak of that
-  point by that root against the spent scriptPubKey, so the triple
-  is witness data the spender chooses but cannot forge. This
-  document takes the triple as authenticated and derives nothing
-  from it: no rule recomputes the scriptPubKey from the key and
-  the root. Rule 3's specifiers read `tapleaf` and `merkleRoot`,
-  the self assert family of `spec/CONDITIONS.md` reads
-  `internalKey`, `merkleRoot`, and `annexHash`, and no specifier
-  reads `internalKey` or `annexHash`. Only conditions reach these fields: an input
-  without a condition list, whether a non-BitLisp input or a
-  BitLisp spend whose evaluation has not yet produced one, may
-  carry the triple and `annexHash` or not, and no rule reads them
-  from either.
+  `sha_annex` digest of BIP341 over it, absent otherwise. This
+  document takes the triple as authenticated, as SPEC.md section
+  2.3 states, and derives nothing from it: no rule recomputes the
+  scriptPubKey from the key and the root. No rule reads the triple
+  or `annexHash` from an input without a condition list, which may
+  carry them or not.
 - `outputs`, an ordered list of slots. Each slot's content is the
   pair (`scriptPubKey`, `amount`). Slots are addressed by index.
 
@@ -139,8 +128,8 @@ reserve is present, rule 7 reads every input's and every slot's
 amount through the fee. When a seal condition of
 `spec/CONDITIONS.md` is present, its assert reads every
 non-witness byte of the transaction through the txid, or every
-output slot through the outputs hash. Rule 2 states the
-consequences.
+output slot through the outputs hash. Rule 2 states this as the
+condition for validity.
 
 **Composition guarantee.** Let two transactions each be valid
 under this document, with no outpoint consumed in both, with no
@@ -155,23 +144,7 @@ Every rule and every vocabulary entry must preserve this
 property. A vocabulary entry whose assert reads a fact that a
 concatenation satisfying these hypotheses can falsify, such as an
 upper bound on a quantity that concatenation sums or an exact
-count, must not be defined. The seal family is the sole
-exception, and it is excluded by hypothesis rather than
-grandfathered: a seal's meaning is that the transaction must not
-be altered, a demand with no composition-safe shape, so its
-entries scope this guarantee instead of breaking it. A sealed
-transaction declares itself unbatchable, and a wallet detects the
-declaration from the seal opcodes alone before attempting a
-batch. The same-type hypothesis is Bitcoin's own constraint, not
-a new one: a transaction has a single locktime field, so
-height-locked and time-locked spends cannot share any transaction
-on the network today. The message ledger of rule 3 preserves this
-guarantee arithmetically: concatenation adds the two ledgers, and
-sums of zeros are zero. The fee reserve of rule 7 preserves it
-the same way: fees are non-negative and sum under concatenation,
-reserves sum, so two covered reserves concatenate into a covered
-reserve. Relaxing this paragraph changes what wallets may
-safely batch and requires a recorded design decision.
+count, must not be defined.
 
 ## Validation stages
 
@@ -215,41 +188,16 @@ if C is contained in O as a multiset: for every distinct pair p, the
 number of claims equal to p is at most the number of slots whose
 content equals p. Violation is the error `unsatisfied_output_claim`.
 
-Equivalently: there must exist an assignment of claims to output
-slots such that every claim maps to a slot with equal content and no
-slot is assigned twice. Multiset containment and the existence of
-such an injective assignment are the same condition here because a
-claim matches a slot only by equality.
-
 A claim matches a slot only by byte-exact equality of `scriptPubKey`
 and numeric equality of `amount`. No rule in this document may
 introduce a claim that matches by range, prefix, or any predicate
-other than equality. Relaxing this sentence is a change to the
-validator's algorithmic class and requires a recorded design
-decision.
-
-Slots not consumed by any claim are unconstrained by this rule.
-Rule 2 states the coexistence consequences.
-
-This rule is stage 4 work: its outcome depends on every BitLisp
-input's claims and every output slot, so it is re-checked when
-spends are recombined into a different transaction.
+other than equality.
 
 ### 2. Mixed-transaction rule
 
 This rule performs no computation and defines no error. It states
 what the rest of this document must leave unconstrained, and it
 binds future rules exactly as it binds the current ones.
-
-A transaction may contain inputs that are not BitLisp inputs. They
-produce no conditions, and no rule examines them beyond their
-contribution to the transaction view. A transaction may contain
-output slots that no claim consumes. Unconsumed slots are
-unconstrained. Rule 1 states this for output claims, and this rule
-extends it to every claim kind a future rule may define.
-
-A transaction with no BitLisp inputs is subject to no rule in this
-document.
 
 A transaction is valid under this document if and only if every
 condition of every BitLisp input is well-formed (the encoding
@@ -328,75 +276,6 @@ whose ledger does not balance is invalid, with the error
 `unbalanced_message`. The announcements below are asserts and are
 checked as asserts, not through the ledger.
 
-Consequences, each pinned by vectors:
-
-- k identical ASSURE conditions require exactly k identical
-  REQUIRE conditions, and the reverse. One ASSURE cannot satisfy
-  two REQUIRE conditions.
-- An ASSURE and a REQUIRE may come from the same input, including
-  one input carrying both halves of its own pair.
-- The ledger is a sum, so input order and condition order never
-  affect the outcome.
-- An ASSURE whose requirer specifier matches no input's self
-  specifier can never balance, because only a REQUIRE from a
-  matching input produces the equal record.
-- Two independently balanced groups of inputs stay balanced when
-  spent together, even when their records collide.
-
-**Binding stability.** Every committed field carries a
-recombination-stability class:
-
-| committed field | knowable before the creating transaction exists | survives reassembly of an unconfirmed creator |
-| --- | --- | --- |
-| `amount` | yes | yes |
-| `scriptPubKey` | yes | yes |
-| creating txid | no | no |
-| `outpoint` | no | no |
-| `tapleaf` | yes | yes |
-| `merkleRoot` | yes | yes |
-
-For an input whose creating transaction is confirmed, every field
-is fixed and any mode is safe. The classes separate content, which
-a program written before its counterpart exists can commit to,
-from location, which exists only once the creating transaction is
-final. The execution-identity fields are content: a leaf hash and
-a tree root are computable from scripts alone, before any
-transaction exists. They are also per-spend rather than per-coin:
-a coin committing to several leaves executes one of them in each
-spend, so a `tapleaf` commitment addresses the program the
-counterpart runs in this transaction, not the coin that runs it.
-
-**Guidance for program authors (not consensus).** A loose
-commitment is a loose lock. A specifier at commitment value 0, or
-one committing only to content fields, is matched by any input
-whose prevout data fits, including an input an adversary supplies:
-the argument specifier is chosen by the emitting program, and
-every self specifier is honest by construction, so nothing stops
-a third party from spending an input of their own that fits a
-loose description. A program using the addressed pair or an
-announcement assert to authenticate a specific counterpart can
-rely on it only by committing to that counterpart's identity
-fields, txid or outpoint, once the counterpart is confirmed. A
-program embedded in a coin whose counterpart may still be
-reassembled can only safely address by content fields, and it
-accepts the substitution exposure that choice implies.
-
-The execution-identity fields carry their own two cautions. A
-`tapleaf` commitment identifies a program, not a coin: the same
-leaf grafted into any other tree, under any internal key,
-produces the same leaf hash, so a specifier committing to
-`tapleaf` alone is matched by any input an adversary arranges to
-execute that program. A `merkleRoot` commitment identifies a
-tree, not an output: the same tree placed under a different
-internal key produces the same root, so a specifier committing to
-`merkleRoot` alone is matched by an input whose key path an
-adversary controls. A program that means "this program, in that
-coin" composes an execution-identity bit with the prevout fields
-that pin the coin. The root's value over the leaf field is
-breadth: committing to `merkleRoot` accepts any leaf of a known
-tree, where `tapleaf` alone forces the addressing program to
-enumerate a whitelist of leaves.
-
 **Announcements.** Each ANNOUNCE condition of an input creates the
 announcement (that input, `namespace`, `payload`). An
 ASSERT_ANNOUNCEMENT condition asserts that some single input
@@ -409,70 +288,25 @@ number of asserts may read the same announcement. An announcement
 no assert reads constrains nothing. Violation is the error
 `unsatisfied_announcement_assert`.
 
-This rule is stage 4 work: records and announcements combine data
-across inputs, so outcomes change when spends are recombined into
-a different transaction.
-
 ### 4. Duplicates and multiplicity
 
 Two conditions are identical when their opcodes are equal and
 their operands are equal, operand by operand, equal as trees with
 corresponding atoms byte-exact. Identity is a property of the
-condition alone. What a condition contributes may still depend on
-the input that carries it: rule 3's self specifiers make
-identical ASSURE conditions of different inputs contribute
-distinct records, and an assert's fact may read the carrying
-input's own fields.
+condition alone.
 
 The validator never merges, deduplicates, or collapses
 conditions: every occurrence, identical or not, within one input
 or across inputs, is checked by the rules of this document
-individually.
+individually. What duplication means therefore follows from what
+the condition produces. Claims, message records, and fee reserves
+are counted: each occurrence produces its own. Asserts are
+idempotent within their input: identical occurrences in one
+input's condition list hold or fail together. An entry defined as
+an assert commits to that idempotence: no meaning may attach to
+how many times it occurs in one condition list.
 
-What duplication means follows from what the condition produces,
-as its entry in `spec/CONDITIONS.md` states:
-
-- **Claims are counted.** Each occurrence, in one input or many,
-  produces its own claim, and validation assigns every claim its
-  own satisfier: k identical CREATE_OUTPUT conditions demand k
-  output slots of the claimed content under rule 1.
-- **Message records are counted.** Each occurrence contributes
-  its own weight to rule 3's ledger: duplicating one half of a
-  balanced pair unbalances it.
-- **Fee reserves are counted.** Each occurrence adds its operand
-  to rule 7's total: duplicating a reserve doubles the demand.
-- **Asserts are idempotent within their input.** An assert reads
-  a fact and consumes nothing, so identical occurrences in one
-  input's condition list hold or fail together. Identical
-  occurrences in different inputs each read their own carrying
-  input's fields, and diverge where those fields do: an assert
-  reading the carrying input's sequence can hold in one input
-  and fail in another. Occurrences with differing operands are
-  checked independently, and the transaction is valid only if
-  every one holds.
-- **A condition producing no claim, assert, record, or reserve
-  constrains nothing.** Identical ANNOUNCE occurrences within one input
-  create one fact, so duplicating an ANNOUNCE within its input
-  never changes any assert's outcome. ANNOUNCE conditions of
-  different inputs create distinct facts under rule 3, whatever
-  their operands. A reserved condition's occurrences each charge
-  their declared cost under rule 6.
-
-This classification binds future rules. An entry whose
-occurrences must accumulate is defined to produce claims,
-records, or reserves, never asserts. An entry defined as an assert commits to
-idempotence within its input: no meaning may attach to how many
-times it occurs in one condition list.
-
-Every occurrence enters the spend's cost accounting individually,
-under the accounting rule 5 defines, and a condition's charge may
-never depend on whether the condition is identical to another.
-This rule constrains pricing in no other way.
-
-Like rule 2, this rule performs no computation and defines no
-error. Every check a duplicate triggers, and every error it can
-produce, belongs to the rule governing what the condition
-produces.
+This rule performs no computation and defines no error.
 
 ### 5. Per-condition costing
 
@@ -487,29 +321,22 @@ mapping's question (COSTS.md section 9). No rule in this document
 grants, extends, or shares a budget: budgets are per input, and no
 other input's spending affects them.
 
-Every charge is stage 1 work, and the scope is structural. The
-amount charged is a function of the condition alone: the value
-its cost line in `spec/CONDITIONS.md` states, or, for rule 6's
-reserved tier, the declared cost. It never reads another
-condition, another input, an output slot, or an
-assembled-transaction quantity. The
-composition guarantee forces this scope: a charge that read
-cross-input or transaction-wide data could grow under
-concatenation and burst a budget that fit before the merge, so
-two valid transactions would not compose. There is no free tier:
-the first condition charges like every other. There is no count
-cap: the budget is the only bound on how many conditions an input
-carries, so condition count is priced, never capped.
+Every charge is stage 1 work. The amount charged is a function of
+the condition alone: the value of the constant its cost line in
+`spec/CONDITIONS.md` names, stated in COSTS.md section 10, or, for
+rule 6's reserved tier, the declared cost. There is no free tier
+and no count cap: the budget is the only bound on how many
+conditions an input carries.
 
 Conditions charge in list order, the emitted order, and the list
 is consumed element by element: the shape of the tail after
 condition k, proper or improper, is examined only after condition
 k parses and charges. For each condition, every check of the
 condition's own encoding precedes its charge: the condition's own
-list-shape check, the opcode tier check, then the arity and
-argument checks its vocabulary entry states, in the order the
-entry states them. The condition's whole cost then lands as one
-checked charge. The derivation entry CREATE_OUTPUT_TAPROOT runs
+list-shape check, the opcode tier check, then the argument count
+and argument checks, in the order `spec/CONDITIONS.md` fixes. The
+condition's whole cost then lands as one checked charge. The
+derivation entry CREATE_OUTPUT_TAPROOT runs
 its point derivation after the charge: its width checks are
 argument checks and precede it, and its derivation failures
 follow it, so a derivation defect is reported only when the
@@ -517,40 +344,10 @@ budget covers the charge. A reserved condition charges exactly its declared
 cost, after the declared cost's own checks including rule 6's
 floor.
 
-Consequences, each pinned by vectors:
-
-- Within one condition, every encoding defect wins over
-  `cost_exceeded`: a malformed condition is rejected with its own
-  error even under a zero budget.
-- Across conditions, an earlier condition's charge precedes a
-  later condition's checks and the tail's list-shape check: when
-  the budget dies at condition k, no defect of condition k+1 and
-  no improperness of the tail after condition k is ever reported.
-- A point-derivation defect is reported only when the budget
-  covers the derivation entry's charge, and `cost_exceeded`
-  otherwise.
-- The empty condition list charges nothing and satisfies any
-  budget, including zero.
-- Every occurrence charges individually, under rule 4's
-  accounting sentence: identical conditions charge identically
-  and separately, and a condition's charge never depends on what
-  else the list contains.
-
 Charging completes during the stage 1 parse, before any later
-stage runs. A spend whose charges burst its budget therefore
-performs no claim matching (rule 1), no ledger or announcement
-work (rule 3), no fee summation (rule 7), no seal derivation and
-no other assert evaluation (rule 2's assert clause), and no
-signature verification (rule 8): later-stage work runs only on
-inputs that have already paid for their conditions. An
-implementation must preserve this order. Deferring charges past
-later-stage work performs unpaid work under a small budget, the
-same validation denial-of-service class as the soundness rules of
-COSTS.md sections 5 and 8.
-
-The per-entry cost values are stated in each vocabulary entry's
-cost line in `spec/CONDITIONS.md`, and the constants, with their
-provisional status, in COSTS.md section 10.
+stage runs, and an implementation must preserve this order:
+later-stage work runs only on inputs that have already paid for
+their conditions.
 
 ### 6. Reserved conditions
 
@@ -571,20 +368,10 @@ count, any shapes, including pairs.
 No semantics are enforced. A reserved condition constrains nothing
 about the transaction.
 
-This rule is stage 1 work: it reads nothing beyond the condition
-itself.
-
 A future assignment of a reserved opcode must only tighten validity,
 must keep charging exactly the declared cost, and must require the
 declared cost to be at least the assigned operation's cost-table
-entry. These constraints are what keep validators that predate the
-assignment in consensus with validators that enforce it.
-
-**Policy note (not consensus).** Implementations should treat
-transactions containing unassigned reserved conditions as
-non-standard for relay and mining, in the manner of Bitcoin's
-upgradable NOPs, so that future assignments do not confiscate
-in-flight spends.
+entry.
 
 ### 7. The fee reserve
 
@@ -603,41 +390,20 @@ can reach fails the comparison like any other. A transaction with
 no fee reserve satisfies this rule: the fee is at least the empty
 sum.
 
-This rule is stage 4 work: the fee reads every input's amount and
-every output slot's amount, so the outcome changes when spends
-are recombined into a different transaction.
-
 ### 8. Signature asserts
 
 Each condition of the signature assert family of
 `spec/CONDITIONS.md` is an assert whose fact is: the `signature`
 operand is a valid BIP340 Schnorr signature by the `pubkey`
-operand over the digest the condition's entry defines. The digest
-reads the condition's operands and the carrying input's own
-prevout data, and nothing else. Violation is the error
+operand over the digest its row of that family's table defines.
+The digest reads the condition's operands and the carrying input's
+own prevout data, and nothing else. Violation is the error
 `unsatisfied_sig_assert`.
 
 These asserts follow rule 4's classification: every occurrence is
 checked individually, and identical occurrences within one input
 hold or fail together, because the fact reads only values every
 such occurrence shares.
-
-This rule is stage 5 work. Its facts read no assembled-transaction
-field, so recombining spends into a different transaction never
-changes an outcome, and the composition guarantee holds for this
-family with no discipline required.
-
-**Guidance for program authors (not consensus).** A signature
-assert commits the signer to the message and the binding data,
-and to nothing else. A program that authorizes its spend with a
-fixed or reusable message lets anyone who has seen one valid
-transaction re-emit that authorization around different effects.
-Sign a commitment to the intended conditions, such as the hash of
-a program whose output is the intended condition list, and bind
-at the precision the protocol needs. ASSERT_SIG_RAW binds
-nothing: a RAW triple, once public, satisfies the same assert in
-every transaction forever. It exists to import externally
-produced attestations, not to authorize spends.
 
 ## Invariants
 
