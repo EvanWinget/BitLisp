@@ -50,9 +50,9 @@ A transaction is:
   `sha_annex` digest of BIP341 over it, absent otherwise. This
   document takes the triple as authenticated, as SPEC.md section
   2.3 states, and derives nothing from it: no rule recomputes the
-  scriptPubKey from the key and the root. No rule reads these
-  fields from an input without a condition list, which may carry
-  them or not.
+  scriptPubKey from the key and the root. No rule reads the triple
+  or `annexHash` from an input without a condition list, which may
+  carry them or not.
 - `outputs`, an ordered list of slots. Each slot's content is the
   pair (`scriptPubKey`, `amount`). Slots are addressed by index.
 
@@ -128,8 +128,8 @@ reserve is present, rule 7 reads every input's and every slot's
 amount through the fee. When a seal condition of
 `spec/CONDITIONS.md` is present, its assert reads every
 non-witness byte of the transaction through the txid, or every
-output slot through the outputs hash. Rule 2 states the
-consequences.
+output slot through the outputs hash. Rule 2 states this as the
+condition for validity.
 
 **Composition guarantee.** Let two transactions each be valid
 under this document, with no outpoint consumed in both, with no
@@ -333,10 +333,10 @@ is consumed element by element: the shape of the tail after
 condition k, proper or improper, is examined only after condition
 k parses and charges. For each condition, every check of the
 condition's own encoding precedes its charge: the condition's own
-list-shape check, the opcode tier check, then the arity and
-argument checks its vocabulary entry states, in the order the
-entry states them. The condition's whole cost then lands as one
-checked charge. The derivation entry CREATE_OUTPUT_TAPROOT runs
+list-shape check, the opcode tier check, then the argument count
+and argument checks, in the order `spec/CONDITIONS.md` fixes. The
+condition's whole cost then lands as one checked charge. The
+derivation entry CREATE_OUTPUT_TAPROOT runs
 its point derivation after the charge: its width checks are
 argument checks and precede it, and its derivation failures
 follow it, so a derivation defect is reported only when the
@@ -395,9 +395,9 @@ sum.
 Each condition of the signature assert family of
 `spec/CONDITIONS.md` is an assert whose fact is: the `signature`
 operand is a valid BIP340 Schnorr signature by the `pubkey`
-operand over the digest the condition's entry defines. The digest
-reads the condition's operands and the carrying input's own
-prevout data, and nothing else. Violation is the error
+operand over the digest its row of that family's table defines.
+The digest reads the condition's operands and the carrying input's
+own prevout data, and nothing else. Violation is the error
 `unsatisfied_sig_assert`.
 
 These asserts follow rule 4's classification: every occurrence is
